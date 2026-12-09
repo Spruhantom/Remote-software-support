@@ -42,6 +42,7 @@ CREATE TABLE security_audit_anchors (
         CHECK (previous_checkpoint_hash IS NULL OR octet_length(previous_checkpoint_hash) = 32),
     checkpoint_hash BYTEA NOT NULL CHECK (octet_length(checkpoint_hash) = 32),
     signature BYTEA NOT NULL CHECK (octet_length(signature) = 64),
+    signing_public_key BYTEA NOT NULL CHECK (octet_length(signing_public_key) = 32),
     signing_key_id TEXT NOT NULL CHECK (length(signing_key_id) BETWEEN 1 AND 128),
     checkpoint_payload JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
