@@ -92,7 +92,10 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
 
     let previous_event_id = previous_anchor.as_ref().map(|anchor| anchor.0);
     let expected_start_hash: [u8; 32] = match previous_anchor.as_ref() {
-        Some(anchor) => anchor.2.as_slice().try_into()
+        Some(anchor) => anchor
+            .2
+            .as_slice()
+            .try_into()
             .map_err(|_| "previous audit anchor contains an invalid event hash")?,
         None => [0; 32],
     };
@@ -213,14 +216,18 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
 }
 
 async fn write_stored_checkpoint(pool: &PgPool, anchor_id: Uuid, output: &Path) -> Result<()> {
-    let (payload_json, digest, public_key, signature): (Json<serde_json::Value>, Vec<u8>, Vec<u8>, Vec<u8>) =
-        sqlx::query_as(
-            "SELECT checkpoint_payload, checkpoint_hash, signing_public_key, signature
-             FROM security_audit_anchors WHERE anchor_id = $1",
-        )
-        .bind(anchor_id)
-        .fetch_one(pool)
-        .await?;
+    let (payload_json, digest, public_key, signature): (
+        Json<serde_json::Value>,
+        Vec<u8>,
+        Vec<u8>,
+        Vec<u8>,
+    ) = sqlx::query_as(
+        "SELECT checkpoint_payload, checkpoint_hash, signing_public_key, signature
+         FROM security_audit_anchors WHERE anchor_id = $1",
+    )
+    .bind(anchor_id)
+    .fetch_one(pool)
+    .await?;
     let payload: AuditCheckpointPayload = serde_json::from_value(payload_json.0)?;
     let envelope = SignedAuditCheckpoint {
         payload,
@@ -233,7 +240,10 @@ async fn write_stored_checkpoint(pool: &PgPool, anchor_id: Uuid, output: &Path) 
 }
 
 async fn prepare_export(organisation_id: Uuid, output: &Path) -> Result<()> {
-    let pool = PgPoolOptions::new().max_connections(2).connect(&database_url()?).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&database_url()?)
+        .await?;
     let pending: Option<Uuid> = sqlx::query_scalar(
         "SELECT a.anchor_id FROM security_audit_anchors a
          WHERE a.organisation_id = $1
@@ -277,15 +287,20 @@ async fn verify_database_checkpoint(path: &Path, trusted_public_key: &str) -> Re
     }
     let mut expected_hash = decode_hex::<32>(&payload.first_previous_hash)?;
     for row in &rows {
-        if row.chain_version != 1 || row.organisation_id != payload.organisation_id
+        if row.chain_version != 1
+            || row.organisation_id != payload.organisation_id
             || row.previous_hash.as_slice() != expected_hash.as_slice()
         {
             return Err(format!("database audit chain link mismatch at event {}", row.id).into());
         }
         let event = AuditEventPayload {
-            id: row.id, organisation_id: row.organisation_id, actor_user_id: row.actor_user_id,
-            subject_user_id: row.subject_user_id, event_type: row.event_type.clone(),
-            metadata: row.metadata.0.clone(), occurred_at: row.occurred_at.clone(),
+            id: row.id,
+            organisation_id: row.organisation_id,
+            actor_user_id: row.actor_user_id,
+            subject_user_id: row.subject_user_id,
+            event_type: row.event_type.clone(),
+            metadata: row.metadata.0.clone(),
+            occurred_at: row.occurred_at.clone(),
         };
         let computed = event_hash(&expected_hash, &event)?;
         if row.event_hash.as_slice() != computed.as_slice() {
@@ -305,8 +320,10 @@ async fn verify_database_checkpoint(path: &Path, trusted_public_key: &str) -> Re
     {
         return Err("database checkpoint record differs from the signed external file".into());
     }
-    println!("DATABASE VALID: organisation {} events {}..{} match signed checkpoint {}.",
-        payload.organisation_id, payload.first_event_id, payload.last_event_id, payload.anchor_id);
+    println!(
+        "DATABASE VALID: organisation {} events {}..{} match signed checkpoint {}.",
+        payload.organisation_id, payload.first_event_id, payload.last_event_id, payload.anchor_id
+    );
     Ok(())
 }
 fn verify_checkpoint(path: &Path, trusted_public_key: &str) -> Result<SignedAuditCheckpoint> {
@@ -363,7 +380,10 @@ async fn record_export(args: ExportArgs) -> Result<()> {
     if result.rows_affected() != 1 {
         return Err("external export receipt was not recorded".into());
     }
-    println!("Recorded immutable external export for anchor {}.", args.anchor_id);
+    println!(
+        "Recorded immutable external export for anchor {}.",
+        args.anchor_id
+    );
     Ok(())
 }
 
@@ -383,7 +403,10 @@ async fn main() -> Result<()> {
             OsRng.fill_bytes(&mut secret);
             let signing_key = SigningKey::from_bytes(&secret);
             println!("PRIVATE_KEY_HEX={}", hex::encode(secret));
-            println!("PUBLIC_KEY_HEX={}", hex::encode(signing_key.verifying_key().to_bytes()));
+            println!(
+                "PUBLIC_KEY_HEX={}",
+                hex::encode(signing_key.verifying_key().to_bytes())
+            );
             println!("Keep PRIVATE_KEY_HEX in a secrets manager; never commit it.");
         }
         Some("create") if args.len() == 3 => {
