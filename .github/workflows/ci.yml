@@ -49,3 +49,19 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p tomos-api --test database_integration
+
+  nginx-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Nginx and create temporary test certificate
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nginx openssl
+          sudo mkdir -p /etc/letsencrypt/live/remote.example.com
+          sudo openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
+            -keyout /etc/letsencrypt/live/remote.example.com/privkey.pem \
+            -out /etc/letsencrypt/live/remote.example.com/fullchain.pem \
+            -subj "/CN=remote.example.com"
+      - name: Validate Nginx configuration
+        run: sudo nginx -t -c "$GITHUB_WORKSPACE/deploy/nginx/nginx.conf"
