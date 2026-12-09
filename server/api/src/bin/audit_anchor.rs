@@ -6,8 +6,6 @@ use audit_chain::{
 };
 use ed25519_dalek::{Signer, SigningKey, Signature, Verifier, VerifyingKey};
 use rand::{rngs::OsRng, RngCore};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, types::Json, FromRow};
 use std::{env, error::Error, fs, path::Path};
 use uuid::Uuid;
@@ -26,14 +24,6 @@ struct AuditDbRow {
     previous_hash: Vec<u8>,
     event_hash: Vec<u8>,
     chain_version: i16,
-}
-
-#[derive(Deserialize)]
-struct ExportArgs {
-    anchor_id: Uuid,
-    external_uri: String,
-    external_version_id: String,
-    object_sha256: String,
 }
 
 fn decode_hex<const N: usize>(value: &str) -> Result<[u8; N]> {
