@@ -111,7 +111,6 @@ async fn enrollment_grants_are_tenant_scoped_and_single_use() {
         .expect("test organisations should be removed");
 }
 
-
 #[tokio::test]
 async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integrity() {
     let Some(pool) = test_pool().await else {
