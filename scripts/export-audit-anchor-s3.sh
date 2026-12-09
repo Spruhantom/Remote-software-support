@@ -39,7 +39,7 @@ checkpoint_file="$(mktemp)"
 trap 'rm -f "$checkpoint_file"' EXIT
 
 cargo run --quiet -p tomos-api --bin audit_anchor -- \
-    create "$organisation_id" "$checkpoint_file"
+    prepare-export "$organisation_id" "$checkpoint_file"
 
 anchor_id="$(jq -r '.payload.anchor_id' "$checkpoint_file")"
 object_key="tomos-audit/v1/$organisation_id/$anchor_id.json"
@@ -59,6 +59,16 @@ version_id="$(aws s3api put-object \
 
 [[ -n "$version_id" && "$version_id" != "None" ]] || {
     echo "S3 did not return a version ID; refusing to mark the checkpoint exported." >&2
+    exit 1
+}
+
+object_lock_mode="$(aws s3api head-object \
+    --bucket "$TOMOS_AUDIT_S3_BUCKET" \
+    --key "$object_key" \
+    --version-id "$version_id" \
+    --query ObjectLockMode --output text)"
+[[ "$object_lock_mode" == "COMPLIANCE" ]] || {
+    echo "Uploaded object is not protected in COMPLIANCE mode; refusing to record export." >&2
     exit 1
 }
 
