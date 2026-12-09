@@ -964,7 +964,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let _ = mfa_encryption_key()?;
+    if mfa_encryption_key().is_err() {
+        return Err("TOMOS_MFA_ENCRYPTION_KEY must be set to 64 valid hexadecimal characters".into());
+    }
     let database_url =
         env::var("DATABASE_URL").map_err(|_| "DATABASE_URL must be set before starting the API")?;
     let pool = PgPoolOptions::new()
