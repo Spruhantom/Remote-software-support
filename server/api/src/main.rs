@@ -748,7 +748,10 @@ async fn recover_mfa_login(
     Json(request): Json<MfaRecoveryRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     if login_is_locked(&state.db, request.organisation_id, &request.email).await? {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "login temporarily locked"));
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "login temporarily locked",
+        ));
     }
     let Some((user_id, organisation_id, password_hash, role, _secret, mfa_enabled)) =
         find_user_by_email(&state.db, request.organisation_id, &request.email).await?
@@ -761,7 +764,10 @@ async fn recover_mfa_login(
     };
     if !verify_password(&password_hash, &request.password) || !mfa_enabled {
         record_login_failure(&state.db, organisation_id, &request.email).await?;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid recovery credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid recovery credentials",
+        ));
     }
     let consumed = sqlx::query(
         "UPDATE user_mfa_recovery_codes SET consumed_at = NOW()
@@ -994,7 +1000,10 @@ async fn disable_technician(
             .await
             .map_err(|_| ApiError::internal())?;
         sqlx::query("DELETE FROM user_mfa_enrolments WHERE user_id = $1")
-            .bind(user_id).execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal())?;
         sqlx::query(
             "INSERT INTO security_audit_events
                 (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
@@ -1020,7 +1029,10 @@ async fn reset_technician_mfa(
 ) -> Result<Json<AccountStatusResponse>, ApiError> {
     let administrator = authenticate(&state.db, &headers).await?;
     if administrator.role != "organisation_admin" {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator role required"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "administrator role required",
+        ));
     }
     let mut tx = state.db.begin().await.map_err(|_| ApiError::internal())?;
     let updated = sqlx::query(
@@ -1061,7 +1073,9 @@ async fn reset_technician_mfa(
         .map_err(|_| ApiError::internal())?;
     }
     tx.commit().await.map_err(|_| ApiError::internal())?;
-    Ok(Json(AccountStatusResponse { updated: updated.rows_affected() == 1 }))
+    Ok(Json(AccountStatusResponse {
+        updated: updated.rows_affected() == 1,
+    }))
 }
 
 async fn create_enrollment_grant(
