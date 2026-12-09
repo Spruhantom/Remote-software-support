@@ -2,14 +2,17 @@
 
 ## Work packages
 - [x] Rust workspace and shared domain identifiers.
-- [x] Initial device identity data model and public-key fingerprint validation.
+- [x] Device identity data model, public-key validation and SHA-256 fingerprints.
+- [x] Ed25519 registration proof verification with domain-separated, device-bound messages.
 - [x] Session state machine requiring approval before activation.
 - [x] API health endpoint.
 - [x] Initial organisation-scoped PostgreSQL schema.
 - [x] Linux and Windows CI workflow.
-- [ ] Production authentication and MFA.
-- [ ] Device key generation, signing, rotation and secure storage.
-- [ ] Device registration API with proof-of-possession.
+- [ ] Customer-agent key generation and OS-backed private-key storage.
+- [ ] Registration challenge issuance, persistence, expiry and one-time consumption.
+- [ ] Authenticated device registration API and organisation-scoped ownership checks.
+- [ ] Technician authentication and MFA.
+- [ ] Device key rotation and revocation.
 - [ ] Session API and consent delivery to the customer agent.
 - [ ] Signalling service with short-lived credentials.
 - [ ] Audit persistence and tamper-evident export.
@@ -17,6 +20,7 @@
 
 ## Acceptance criteria
 - Arbitrary public keys cannot register a device without proof-of-possession.
+- Registration challenges are cryptographically random, short-lived, single-use and bound to the pending organisation and device.
 - A session cannot activate without valid approval or a separately enrolled unattended policy.
 - Organisation A cannot read or mutate Organisation B resources.
 - Revoked devices and expired tokens cannot join sessions.
