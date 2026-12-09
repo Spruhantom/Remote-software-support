@@ -3,9 +3,18 @@ use std::env;
 use uuid::Uuid;
 
 async fn test_pool() -> Option<PgPool> {
-    let url = env::var("TEST_DATABASE_URL").ok()?;
-    let pool = PgPoolOptions::new().max_connections(3).connect(&url).await.ok()?;
-    sqlx::migrate!("../../migrations").run(&pool).await.ok()?;
+    let Ok(url) = env::var("TEST_DATABASE_URL") else {
+        return None;
+    };
+    let pool = PgPoolOptions::new()
+        .max_connections(3)
+        .connect(&url)
+        .await
+        .expect("TEST_DATABASE_URL should connect to PostgreSQL");
+    sqlx::migrate!("../../migrations")
+        .run(&pool)
+        .await
+        .expect("all database migrations should apply");
     Some(pool)
 }
 
@@ -85,6 +94,12 @@ async fn enrollment_grants_are_tenant_scoped_and_single_use() {
     .await
     .expect("replay attempt should execute");
     assert_eq!(replay.rows_affected(), 0);
+
+    sqlx::query("DELETE FROM device_enrollment_grants WHERE id = $1")
+        .bind(grant_id)
+        .execute(&pool)
+        .await
+        .expect("test grant should be removed");
 
     sqlx::query("DELETE FROM organisations WHERE id IN ($1, $2)")
         .bind(organisation_a)
