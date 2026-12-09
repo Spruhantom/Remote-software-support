@@ -214,10 +214,5 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
     ).bind(user_id).fetch_one(&pool).await.expect("session status queried");
     assert!(!active);
 
-    sqlx::query("DELETE FROM security_audit_events WHERE organisation_id = $1")
-        .bind(organisation_id).execute(&pool).await.expect("audit fixtures removed");
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(user_id).execute(&pool).await.expect("user fixture removed");
-    sqlx::query("DELETE FROM organisations WHERE id = $1")
-        .bind(organisation_id).execute(&pool).await.expect("organisation fixture removed");
+    // The audit trigger intentionally prevents fixture deletion; CI uses an ephemeral database.
 }
