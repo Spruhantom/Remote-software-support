@@ -1,3 +1,5 @@
+mod audit_chain;
+
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, SaltString},
     Argon2, PasswordVerifier,
@@ -317,20 +319,104 @@ async fn write_audit_event(
     event_type: &'static str,
     metadata: serde_json::Value,
 ) -> Result<(), ApiError> {
+    let mut transaction = db.begin().await.map_err(|error| {
+        tracing::error!(%error, event_type, "failed to begin audit transaction");
+        ApiError::internal()
+    })?;
+
+    sqlx::query(
+        "INSERT INTO security_audit_chain_heads (organisation_id)
+         VALUES ($1) ON CONFLICT (organisation_id) DO NOTHING",
+    )
+    .bind(organisation_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, event_type, "failed to initialise audit chain");
+        ApiError::internal()
+    })?;
+
+    let previous_bytes: Vec<u8> = sqlx::query_scalar(
+        "SELECT last_event_hash FROM security_audit_chain_heads
+         WHERE organisation_id = $1 FOR UPDATE",
+    )
+    .bind(organisation_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, event_type, "failed to lock audit chain head");
+        ApiError::internal()
+    })?;
+    let previous_hash: [u8; 32] = previous_bytes.try_into().map_err(|_| {
+        tracing::error!(event_type, "audit chain head has an invalid hash length");
+        ApiError::internal()
+    })?;
+
+    let (event_id, occurred_at): (i64, String) = sqlx::query_as(
+        "SELECT nextval(pg_get_serial_sequence('security_audit_events', 'id'))::BIGINT,
+                to_char(clock_timestamp() AT TIME ZONE 'UTC',
+                        'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
+    )
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, event_type, "failed to allocate audit event identity");
+        ApiError::internal()
+    })?;
+
+    let payload = audit_chain::AuditEventPayload {
+        id: event_id,
+        organisation_id,
+        actor_user_id,
+        subject_user_id,
+        event_type: event_type.to_string(),
+        metadata: metadata.clone(),
+        occurred_at: occurred_at.clone(),
+    };
+    let event_hash = audit_chain::event_hash(&previous_hash, &payload).map_err(|error| {
+        tracing::error!(%error, event_type, "failed to hash audit event");
+        ApiError::internal()
+    })?;
+
     sqlx::query(
         "INSERT INTO security_audit_events
-            (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
-         VALUES ($1, $2, $3, $4, $5)",
+            (id, organisation_id, actor_user_id, subject_user_id, event_type,
+             metadata, occurred_at, chain_version, previous_hash, event_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, 1, $8, $9)",
     )
+    .bind(event_id)
     .bind(organisation_id)
     .bind(actor_user_id)
     .bind(subject_user_id)
     .bind(event_type)
     .bind(metadata)
-    .execute(db)
+    .bind(&occurred_at)
+    .bind(previous_hash.as_slice())
+    .bind(event_hash.as_slice())
+    .execute(&mut *transaction)
     .await
     .map_err(|error| {
-        tracing::error!(%error, event_type, "failed to persist security audit event");
+        tracing::error!(%error, event_type, "failed to persist chained audit event");
+        ApiError::internal()
+    })?;
+
+    sqlx::query(
+        "UPDATE security_audit_chain_heads
+         SET last_event_id = $2, last_event_hash = $3, updated_at = NOW()
+         WHERE organisation_id = $1",
+    )
+    .bind(organisation_id)
+    .bind(event_id)
+    .bind(event_hash.as_slice())
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, event_type, "failed to advance audit chain head");
+        ApiError::internal()
+    })?;
+
+    transaction.commit().await.map_err(|error| {
+        tracing::error!(%error, event_type, "failed to commit chained audit event");
         ApiError::internal()
     })?;
     Ok(())
