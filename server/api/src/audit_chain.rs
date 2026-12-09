@@ -44,9 +44,7 @@ pub struct AuditCheckpointPayload {
     pub signing_key_id: String,
 }
 
-pub fn checkpoint_hash(
-    payload: &AuditCheckpointPayload,
-) -> Result<[u8; 32], serde_json::Error> {
+pub fn checkpoint_hash(payload: &AuditCheckpointPayload) -> Result<[u8; 32], serde_json::Error> {
     let encoded = serde_json::to_vec(payload)?;
     let mut digest = Sha256::new();
     digest.update(CHECKPOINT_DOMAIN);
