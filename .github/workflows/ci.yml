@@ -65,3 +65,5 @@ jobs:
             -subj "/CN=remote.example.com"
       - name: Validate Nginx configuration
         run: sudo nginx -t -c "$GITHUB_WORKSPACE/deploy/nginx/nginx.conf"
+      - name: Validate audit export script syntax
+        run: bash -n scripts/export-audit-anchor-s3.sh
