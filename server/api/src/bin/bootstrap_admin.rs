@@ -1,4 +1,7 @@
-use argon2::{password_hash::{PasswordHasher, SaltString}, Argon2};
+use argon2::{
+    password_hash::{PasswordHasher, SaltString},
+    Argon2,
+};
 use rand::rngs::OsRng;
 use sqlx::postgres::PgPoolOptions;
 use std::{env, error::Error};
@@ -8,8 +11,12 @@ use uuid::Uuid;
 async fn main() -> Result<(), Box<dyn Error>> {
     let _ = dotenvy::dotenv();
     let mut args = env::args().skip(1);
-    let organisation_name = args.next().ok_or("usage: bootstrap-admin <organisation-name> <admin-email>")?;
-    let email = args.next().ok_or("usage: bootstrap-admin <organisation-name> <admin-email>")?;
+    let organisation_name = args
+        .next()
+        .ok_or("usage: bootstrap-admin <organisation-name> <admin-email>")?;
+    let email = args
+        .next()
+        .ok_or("usage: bootstrap-admin <organisation-name> <admin-email>")?;
     if args.next().is_some() || organisation_name.trim().is_empty() || email.trim().is_empty() {
         return Err("usage: bootstrap-admin <organisation-name> <admin-email>".into());
     }
@@ -31,7 +38,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     drop(confirmation);
 
     let database_url = env::var("DATABASE_URL")?;
-    let pool = PgPoolOptions::new().max_connections(2).connect(&database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&database_url)
+        .await?;
     sqlx::migrate!("../../migrations").run(&pool).await?;
 
     let organisation_id = Uuid::new_v4();
