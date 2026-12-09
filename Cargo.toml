@@ -6,7 +6,6 @@ members = ["crates/common", "crates/identity", "crates/sessions", "server/api"]
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
-rust-version = "1.80"
 
 [workspace.dependencies]
 axum = "0.7"
