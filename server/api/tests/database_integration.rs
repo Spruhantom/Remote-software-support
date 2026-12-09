@@ -216,11 +216,21 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
     assert_eq!(consumed.rows_affected(), 1);
     assert_eq!(replayed.rows_affected(), 0);
 
-    // Audit records reject normal UPDATE and DELETE operations.
+    // Audit records require a valid chain link and reject mutation/truncation.
+    sqlx::query(
+        "INSERT INTO security_audit_chain_heads (organisation_id)
+         VALUES ($1) ON CONFLICT (organisation_id) DO NOTHING",
+    )
+    .bind(organisation_id)
+    .execute(&pool)
+    .await
+    .expect("audit chain head inserted");
     let audit_id: i64 = sqlx::query_scalar(
         "INSERT INTO security_audit_events
-            (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
-         VALUES ($1, $2, $2, 'test.security_event', '{}'::jsonb)
+            (organisation_id, actor_user_id, subject_user_id, event_type, metadata,
+             chain_version, previous_hash, event_hash)
+         VALUES ($1, $2, $2, 'test.security_event', '{}'::jsonb,
+                 1, decode(repeat('00', 32), 'hex'), decode(repeat('77', 32), 'hex'))
          RETURNING id",
     )
     .bind(organisation_id)
@@ -241,6 +251,82 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
             .execute(&pool)
             .await
             .is_err()
+    );
+
+    assert!(
+        sqlx::query("TRUNCATE security_audit_events")
+            .execute(&pool)
+            .await
+            .is_err(),
+        "audit events must reject TRUNCATE"
+    );
+
+    let anchor_id = Uuid::new_v4();
+    let hash = vec![0x44_u8; 32];
+    let signature = vec![0x55_u8; 64];
+    let public_key = vec![0x66_u8; 32];
+    sqlx::query(
+        "INSERT INTO security_audit_anchors
+            (anchor_id, organisation_id, first_event_id, last_event_id, event_count,
+             last_event_hash, checkpoint_hash, signature, signing_public_key,
+             signing_key_id, checkpoint_payload)
+         VALUES ($1, $2, $3, $3, 1, $4, $4, $5, $6, 'integration-test', '{}'::jsonb)",
+    )
+    .bind(anchor_id)
+    .bind(organisation_id)
+    .bind(audit_id)
+    .bind(&hash)
+    .bind(&signature)
+    .bind(&public_key)
+    .execute(&pool)
+    .await
+    .expect("signed checkpoint fixture inserted");
+    assert!(sqlx::query(
+        "UPDATE security_audit_anchors SET signing_key_id = 'tampered' WHERE anchor_id = $1"
+    )
+    .bind(anchor_id)
+    .execute(&pool)
+    .await
+    .is_err());
+    assert!(
+        sqlx::query("DELETE FROM security_audit_anchors WHERE anchor_id = $1")
+            .bind(anchor_id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+
+    let export_id: i64 = sqlx::query_scalar(
+        "INSERT INTO security_audit_anchor_exports
+            (anchor_id, external_uri, external_version_id, object_sha256)
+         VALUES ($1, 's3://audit-test/anchor.json', 'version-1', $2)
+         RETURNING id",
+    )
+    .bind(anchor_id)
+    .bind(&hash)
+    .fetch_one(&pool)
+    .await
+    .expect("external export receipt inserted");
+    assert!(sqlx::query(
+        "UPDATE security_audit_anchor_exports SET external_uri = 'tampered' WHERE id = $1"
+    )
+    .bind(export_id)
+    .execute(&pool)
+    .await
+    .is_err());
+    assert!(
+        sqlx::query("DELETE FROM security_audit_anchor_exports WHERE id = $1")
+            .bind(export_id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("TRUNCATE security_audit_anchor_exports")
+            .execute(&pool)
+            .await
+            .is_err(),
+        "external export receipts must reject TRUNCATE"
     );
 
     // Disabling an account and revoking its sessions makes its bearer session unusable.

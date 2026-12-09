@@ -24,12 +24,18 @@
 - [x] Administrator MFA reset with session revocation.
 - [x] Technician account disablement with immediate session revocation.
 - [x] Organisation-scoped append-only security audit events and mutation guards.
-- [ ] Per-IP/global edge rate limiting and external audit-event anchoring.
+- [x] Nginx per-IP/global request limits, authentication throttles and connection caps.
+- [x] Per-organisation SHA-256 audit event chains with transactionally advanced heads.
+- [x] Ed25519-signed audit checkpoints and independent signature verification.
+- [x] S3 Object Lock COMPLIANCE export script and append-only export receipts.
+- [ ] Production S3 bucket provisioning, scheduled export monitoring and independent full-history verification.
 - [x] PostgreSQL integration coverage for cross-organisation grant isolation, tenant-scoped revocation and one-time consumption.
 - [ ] Session API and consent delivery to the customer agent.
 - [ ] Signalling service with short-lived credentials.
 - [x] Security audit persistence for authentication and technician administration.
-- [ ] External audit-event anchoring and tamper-evident export.
+- [x] Signed checkpoint generation and external S3 Object Lock export tooling.
+- [ ] Production archive provisioning, independent full-history verification and alerting.
+- [x] Nginx TLS/rate-limit deployment example and audit archive operating documentation.
 - [ ] Deployment hardening, backup/restore and operational documentation.
 
 ## Acceptance criteria

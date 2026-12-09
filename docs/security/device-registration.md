@@ -86,9 +86,10 @@ The API listens on `127.0.0.1:8080` by default. Set `TOMOS_API_BIND` in `.env` t
 
 - The enrollment token is a bearer capability. Anyone holding it can attempt to enrol the one device reserved by that grant until it expires, is revoked or is consumed.
 - Grant issuance is not yet tied to a technician login because technician authentication and MFA are not implemented. Only trusted administrators should provision grants directly in the database.
-- Put the API behind TLS, rate limiting and request logging that redacts secrets. The API currently does not implement application-level rate limiting.
+- Put the API behind the supplied Nginx TLS edge configuration. It enforces per-IP/global request limits and stricter authentication throttles; the API additionally enforces per-account lockout. See [Nginx edge protection](../deployment/nginx-rate-limits.md).
 - The API does not yet implement device key rotation, device revocation, or the customer agent's secure key generation/storage.
 - A successful device registration does not enable unattended access or grant remote-control permissions.
+- New security events are hash-chained and can be signed and exported to S3 Object Lock. See [audit anchoring](audit-anchoring.md).
 - Run database-backed integration tests and a security review before production use.
 
 ## Technician authentication and organisation administration

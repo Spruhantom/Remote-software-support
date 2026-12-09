@@ -4,7 +4,7 @@ A secure, cross-platform remote assistance platform for technicians and customer
 
 ## Project status
 
-Early foundation stage. The current milestone establishes the Rust workspace, service boundaries, identity primitives, session state model, database schema, and CI. It does **not** yet provide remote screen capture, remote input, unattended access, or production-ready authentication.
+Early development stage. The repository now includes technician authentication/MFA, tenant-scoped administration, per-account login protection, Nginx edge-rate-limit configuration, and signed audit-chain checkpoint tooling. It does **not** yet provide remote screen capture, remote input, unattended access or a production-certified support workflow.
 
 ## Targets
 
@@ -25,6 +25,11 @@ Early foundation stage. The current milestone establishes the Rust workspace, se
 ## Repository layout
 
 See [docs/architecture/overview.md](docs/architecture/overview.md) and [docs/security/threat-model.md](docs/security/threat-model.md).
+
+## Deployment security
+
+- [Nginx TLS and per-IP/global rate limits](docs/deployment/nginx-rate-limits.md)
+- [Tamper-evident audit chains and S3 Object Lock anchoring](docs/security/audit-anchoring.md)
 
 ## Development
 

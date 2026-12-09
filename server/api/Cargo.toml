@@ -9,6 +9,7 @@ axum.workspace = true
 argon2.workspace = true
 chacha20poly1305.workspace = true
 data-encoding.workspace = true
+ed25519-dalek.workspace = true
 hmac.workspace = true
 sha1.workspace = true
 subtle.workspace = true
