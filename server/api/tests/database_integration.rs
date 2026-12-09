@@ -123,13 +123,20 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
     let user_id = Uuid::new_v4();
     let email = format!("security-{}@example.test", Uuid::new_v4());
     sqlx::query("INSERT INTO organisations (id, name) VALUES ($1, 'Security integration')")
-        .bind(organisation_id).execute(&pool).await.expect("organisation inserted");
+        .bind(organisation_id)
+        .execute(&pool)
+        .await
+        .expect("organisation inserted");
     sqlx::query(
         "INSERT INTO users (id, organisation_id, email, password_hash, status, role)
          VALUES ($1, $2, $3, 'test-hash', 'active', 'organisation_admin')",
     )
-    .bind(user_id).bind(organisation_id).bind(&email)
-    .execute(&pool).await.expect("user inserted");
+    .bind(user_id)
+    .bind(organisation_id)
+    .bind(&email)
+    .execute(&pool)
+    .await
+    .expect("user inserted");
 
     // Five failures within the same rolling window must produce a temporary lock.
     for _ in 0..5 {
@@ -144,40 +151,69 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
                     THEN NOW() + INTERVAL '15 minutes'
                     ELSE technician_login_limits.locked_until END",
         )
-        .bind(organisation_id).bind(&email).execute(&pool).await
+        .bind(organisation_id)
+        .bind(&email)
+        .execute(&pool)
+        .await
         .expect("failed login should be counted");
     }
     let locked: bool = sqlx::query_scalar(
         "SELECT locked_until > NOW() FROM technician_login_limits
          WHERE organisation_id = $1 AND email_key = lower($2)",
     )
-    .bind(organisation_id).bind(&email).fetch_one(&pool).await.expect("lock state read");
+    .bind(organisation_id)
+    .bind(&email)
+    .fetch_one(&pool)
+    .await
+    .expect("lock state read");
     assert!(locked, "fifth failed attempt should lock the account");
 
     // A TOTP time step can be consumed only once, even when requests race.
     let first = sqlx::query(
         "UPDATE users SET last_totp_step = 123456
          WHERE id = $1 AND (last_totp_step IS NULL OR last_totp_step < 123456)",
-    ).bind(user_id).execute(&pool).await.expect("first TOTP step consumed");
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("first TOTP step consumed");
     let replay = sqlx::query(
         "UPDATE users SET last_totp_step = 123456
          WHERE id = $1 AND (last_totp_step IS NULL OR last_totp_step < 123456)",
-    ).bind(user_id).execute(&pool).await.expect("replayed TOTP step checked");
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("replayed TOTP step checked");
     assert_eq!(first.rows_affected(), 1);
     assert_eq!(replay.rows_affected(), 0);
 
     // Recovery codes are one-time, hash-only records.
     let recovery_hash = vec![0x5a_u8; 32];
     sqlx::query("INSERT INTO user_mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)")
-        .bind(user_id).bind(&recovery_hash).execute(&pool).await.expect("recovery code inserted");
+        .bind(user_id)
+        .bind(&recovery_hash)
+        .execute(&pool)
+        .await
+        .expect("recovery code inserted");
     let consumed = sqlx::query(
         "UPDATE user_mfa_recovery_codes SET consumed_at = NOW()
          WHERE user_id = $1 AND code_hash = $2 AND consumed_at IS NULL",
-    ).bind(user_id).bind(&recovery_hash).execute(&pool).await.expect("recovery code consumed");
+    )
+    .bind(user_id)
+    .bind(&recovery_hash)
+    .execute(&pool)
+    .await
+    .expect("recovery code consumed");
     let replayed = sqlx::query(
         "UPDATE user_mfa_recovery_codes SET consumed_at = NOW()
          WHERE user_id = $1 AND code_hash = $2 AND consumed_at IS NULL",
-    ).bind(user_id).bind(&recovery_hash).execute(&pool).await.expect("recovery replay rejected");
+    )
+    .bind(user_id)
+    .bind(&recovery_hash)
+    .execute(&pool)
+    .await
+    .expect("recovery replay rejected");
     assert_eq!(consumed.rows_affected(), 1);
     assert_eq!(replayed.rows_affected(), 0);
 
@@ -187,23 +223,53 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
             (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
          VALUES ($1, $2, $2, 'test.security_event', '{}'::jsonb)
          RETURNING id",
-    ).bind(organisation_id).bind(user_id).fetch_one(&pool).await.expect("audit event inserted");
-    assert!(sqlx::query("UPDATE security_audit_events SET event_type = 'tampered' WHERE id = $1")
-        .bind(audit_id).execute(&pool).await.is_err());
-    assert!(sqlx::query("DELETE FROM security_audit_events WHERE id = $1")
-        .bind(audit_id).execute(&pool).await.is_err());
+    )
+    .bind(organisation_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .expect("audit event inserted");
+    assert!(
+        sqlx::query("UPDATE security_audit_events SET event_type = 'tampered' WHERE id = $1")
+            .bind(audit_id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("DELETE FROM security_audit_events WHERE id = $1")
+            .bind(audit_id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
 
     // Disabling an account and revoking its sessions makes its bearer session unusable.
     let token_hash = vec![0x33_u8; 32];
     sqlx::query(
         "INSERT INTO technician_sessions (id, organisation_id, user_id, token_hash, expires_at)
          VALUES ($1, $2, $3, $4, NOW() + INTERVAL '1 hour')",
-    ).bind(Uuid::new_v4()).bind(organisation_id).bind(user_id).bind(&token_hash)
-     .execute(&pool).await.expect("session inserted");
+    )
+    .bind(Uuid::new_v4())
+    .bind(organisation_id)
+    .bind(user_id)
+    .bind(&token_hash)
+    .execute(&pool)
+    .await
+    .expect("session inserted");
     sqlx::query("UPDATE users SET status = 'disabled' WHERE id = $1")
-        .bind(user_id).execute(&pool).await.expect("account disabled");
-    sqlx::query("UPDATE technician_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL")
-        .bind(user_id).execute(&pool).await.expect("sessions revoked");
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("account disabled");
+    sqlx::query(
+        "UPDATE technician_sessions SET revoked_at = NOW()
+         WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("sessions revoked");
     let active: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM technician_sessions s JOIN users u
@@ -211,7 +277,11 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
             WHERE s.user_id = $1 AND s.revoked_at IS NULL
               AND s.expires_at > NOW() AND u.status = 'active'
         )",
-    ).bind(user_id).fetch_one(&pool).await.expect("session status queried");
+    )
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .expect("session status queried");
     assert!(!active);
 
     // The audit trigger intentionally prevents fixture deletion; CI uses an ephemeral database.
