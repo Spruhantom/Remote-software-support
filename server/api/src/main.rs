@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 mod audit_chain;
 
 use argon2::{
