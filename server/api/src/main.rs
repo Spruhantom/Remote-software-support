@@ -199,6 +199,7 @@ struct RevocationResponse {
 #[derive(Clone)]
 struct AuthenticatedTechnician {
     organisation_id: Uuid,
+    user_id: Uuid,
     role: String,
 }
 
@@ -726,8 +727,8 @@ async fn authenticate(
     headers: &HeaderMap,
 ) -> Result<AuthenticatedTechnician, ApiError> {
     let token = bearer_token(headers)?;
-    let record = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT s.organisation_id, u.role
+    let record = sqlx::query_as::<_, (Uuid, Uuid, String)>(
+        "SELECT s.organisation_id, s.user_id, u.role
          FROM technician_sessions s
          JOIN users u ON u.id = s.user_id
                     AND u.organisation_id = s.organisation_id
@@ -748,7 +749,8 @@ async fn authenticate(
 
     Ok(AuthenticatedTechnician {
         organisation_id: record.0,
-        role: record.1,
+        user_id: record.1,
+        role: record.2,
     })
 }
 
@@ -829,9 +831,9 @@ async fn create_technician(
     )
     .bind(Uuid::new_v4())
     .bind(administrator.organisation_id)
-    .bind(email)
+    .bind(email.clone())
     .bind(password_hash)
-    .bind(role)
+    .bind(role.clone())
     .execute(&state.db)
     .await
     .map_err(|error| {
@@ -847,7 +849,7 @@ async fn create_technician(
     .await
     .map_err(|_| ApiError::internal())?;
     write_audit_event(
-        &state.db, administrator.organisation_id, None, Some(created_user_id),
+        &state.db, administrator.organisation_id, Some(administrator.user_id), Some(created_user_id),
         "admin.technician_created", serde_json::json!({"role": role}),
     ).await?;
     Ok(StatusCode::CREATED)
@@ -892,9 +894,9 @@ async fn disable_technician(
         sqlx::query(
             "INSERT INTO security_audit_events
                 (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
-             VALUES ($1, NULL, $2, 'admin.technician_disabled', '{}'::jsonb)",
+             VALUES ($1, $2, $3, 'admin.technician_disabled', '{}'::jsonb)",
         )
-        .bind(administrator.organisation_id).bind(user_id)
+        .bind(administrator.organisation_id).bind(administrator.user_id).bind(user_id)
         .execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
     }
     tx.commit().await.map_err(|_| ApiError::internal())?;
@@ -932,8 +934,8 @@ async fn reset_technician_mfa(
         sqlx::query(
             "INSERT INTO security_audit_events
                 (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
-             VALUES ($1, NULL, $2, 'admin.technician_mfa_reset', '{}'::jsonb)",
-        ).bind(administrator.organisation_id).bind(user_id)
+             VALUES ($1, $2, $3, 'admin.technician_mfa_reset', '{}'::jsonb)",
+        ).bind(administrator.organisation_id).bind(administrator.user_id).bind(user_id)
          .execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
     }
     tx.commit().await.map_err(|_| ApiError::internal())?;
