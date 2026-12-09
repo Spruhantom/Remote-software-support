@@ -12,13 +12,26 @@ pub struct DeviceId(pub Uuid);
 #[serde(transparent)]
 pub struct SessionId(pub Uuid);
 
-impl OrganisationId { pub fn new() -> Self { Self(Uuid::new_v4()) } }
-impl DeviceId { pub fn new() -> Self { Self(Uuid::new_v4()) } }
-impl SessionId { pub fn new() -> Self { Self(Uuid::new_v4()) } }
+impl OrganisationId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+impl DeviceId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+impl SessionId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn identifiers_are_unique() {
         assert_ne!(DeviceId::new(), DeviceId::new());
