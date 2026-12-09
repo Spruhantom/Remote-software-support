@@ -8,8 +8,7 @@ CREATE TABLE device_enrollment_grants (
     consumed_at TIMESTAMPTZ,
     revoked_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    FOREIGN KEY (organisation_id, device_id)
-        REFERENCES devices(organisation_id, id),
+    FOREIGN KEY (organisation_id) REFERENCES organisations(id),
     UNIQUE (organisation_id, device_id, id)
 );
 
