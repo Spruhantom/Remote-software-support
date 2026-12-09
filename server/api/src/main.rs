@@ -336,7 +336,11 @@ async fn write_audit_event(
     Ok(())
 }
 
-async fn login_is_locked(db: &PgPool, organisation_id: Uuid, email: &str) -> Result<bool, ApiError> {
+async fn login_is_locked(
+    db: &PgPool,
+    organisation_id: Uuid,
+    email: &str,
+) -> Result<bool, ApiError> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(
             SELECT 1 FROM technician_login_limits
@@ -589,7 +593,10 @@ async fn confirm_mfa_enrolment(
         ApiError::internal()
     })?;
     if enabled.rows_affected() != 1 {
-        return Err(ApiError::new(StatusCode::CONFLICT, "MFA enrolment has already been completed"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "MFA enrolment has already been completed",
+        ));
     }
     sqlx::query("DELETE FROM user_mfa_enrolments WHERE user_id = $1")
         .bind(user_id)
@@ -619,12 +626,22 @@ async fn confirm_mfa_enrolment(
         ApiError::internal()
     })?;
 
-    let session = create_session(&state.db, organisation_id, user_id, role).await?.0;
+    let session = create_session(&state.db, organisation_id, user_id, role)
+        .await?
+        .0;
     write_audit_event(
-        &state.db, organisation_id, Some(user_id), Some(user_id),
-        "mfa.enrolled", serde_json::json!({"recovery_codes_issued": recovery_codes.len()}),
-    ).await?;
-    Ok(Json(MfaConfirmResponse { session, recovery_codes }))
+        &state.db,
+        organisation_id,
+        Some(user_id),
+        Some(user_id),
+        "mfa.enrolled",
+        serde_json::json!({"recovery_codes_issued": recovery_codes.len()}),
+    )
+    .await?;
+    Ok(Json(MfaConfirmResponse {
+        session,
+        recovery_codes,
+    }))
 }
 
 async fn login(
@@ -632,39 +649,69 @@ async fn login(
     Json(request): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     if login_is_locked(&state.db, request.organisation_id, &request.email).await? {
-        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "login temporarily locked"));
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "login temporarily locked",
+        ));
     }
     let Some((user_id, organisation_id, password_hash, role, encrypted_secret, mfa_enabled)) =
         find_user_by_email(&state.db, request.organisation_id, &request.email).await?
     else {
         record_login_failure(&state.db, request.organisation_id, &request.email).await?;
         write_audit_event(
-            &state.db, request.organisation_id, None, None, "auth.login_failed",
+            &state.db,
+            request.organisation_id,
+            None,
+            None,
+            "auth.login_failed",
             serde_json::json!({"reason": "invalid_credentials"}),
-        ).await?;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        )
+        .await?;
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     };
 
     if !verify_password(&password_hash, &request.password) {
         record_login_failure(&state.db, organisation_id, &request.email).await?;
         write_audit_event(
-            &state.db, organisation_id, None, Some(user_id), "auth.login_failed",
+            &state.db,
+            organisation_id,
+            None,
+            Some(user_id),
+            "auth.login_failed",
             serde_json::json!({"reason": "invalid_credentials"}),
-        ).await?;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        )
+        .await?;
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     }
     if !mfa_enabled {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "MFA setup is required before technician login"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "MFA setup is required before technician login",
+        ));
     }
     let encrypted = encrypted_secret.ok_or_else(ApiError::internal)?;
     let secret = decrypt_mfa_secret(&encrypted)?;
     let Some(step) = matching_totp_step(&secret, &request.code) else {
         record_login_failure(&state.db, organisation_id, &request.email).await?;
         write_audit_event(
-            &state.db, organisation_id, None, Some(user_id), "auth.login_failed",
+            &state.db,
+            organisation_id,
+            None,
+            Some(user_id),
+            "auth.login_failed",
             serde_json::json!({"reason": "invalid_mfa"}),
-        ).await?;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        )
+        .await?;
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     };
     if !consume_totp_step(&state.db, user_id, step).await? {
         record_login_failure(&state.db, organisation_id, &request.email).await?;
@@ -677,14 +724,22 @@ async fn login(
             serde_json::json!({"reason": "totp_replay"}),
         )
         .await?;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     }
     clear_login_failures(&state.db, organisation_id, &request.email).await?;
     let session = create_session(&state.db, organisation_id, user_id, role).await?;
     write_audit_event(
-        &state.db, organisation_id, Some(user_id), Some(user_id), "auth.login_succeeded",
+        &state.db,
+        organisation_id,
+        Some(user_id),
+        Some(user_id),
+        "auth.login_succeeded",
         serde_json::json!({}),
-    ).await?;
+    )
+    .await?;
     Ok(session)
 }
 
@@ -699,7 +754,10 @@ async fn recover_mfa_login(
         find_user_by_email(&state.db, request.organisation_id, &request.email).await?
     else {
         record_login_failure(&state.db, request.organisation_id, &request.email).await?;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid recovery credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid recovery credentials",
+        ));
     };
     if !verify_password(&password_hash, &request.password) || !mfa_enabled {
         record_login_failure(&state.db, organisation_id, &request.email).await?;
@@ -720,17 +778,30 @@ async fn recover_mfa_login(
     if consumed.rows_affected() != 1 {
         record_login_failure(&state.db, organisation_id, &request.email).await?;
         write_audit_event(
-            &state.db, organisation_id, None, Some(user_id), "auth.mfa_recovery_failed",
+            &state.db,
+            organisation_id,
+            None,
+            Some(user_id),
+            "auth.mfa_recovery_failed",
             serde_json::json!({}),
-        ).await?;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid recovery credentials"));
+        )
+        .await?;
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid recovery credentials",
+        ));
     }
     clear_login_failures(&state.db, organisation_id, &request.email).await?;
     let session = create_session(&state.db, organisation_id, user_id, role).await?;
     write_audit_event(
-        &state.db, organisation_id, Some(user_id), Some(user_id), "auth.mfa_recovered",
+        &state.db,
+        organisation_id,
+        Some(user_id),
+        Some(user_id),
+        "auth.mfa_recovered",
         serde_json::json!({"recovery_code_consumed": true}),
-    ).await?;
+    )
+    .await?;
     Ok(session)
 }
 
@@ -792,12 +863,19 @@ async fn logout(
     if result.rows_affected() == 1 {
         if let Some((organisation_id, user_id)) = identity {
             write_audit_event(
-                &state.db, organisation_id, Some(user_id), Some(user_id), "auth.logout",
+                &state.db,
+                organisation_id,
+                Some(user_id),
+                Some(user_id),
+                "auth.logout",
                 serde_json::json!({}),
-            ).await?;
+            )
+            .await?;
         }
     }
-    Ok(Json(RevocationResponse { revoked: result.rows_affected() == 1 }))
+    Ok(Json(RevocationResponse {
+        revoked: result.rows_affected() == 1,
+    }))
 }
 
 async fn create_technician(
@@ -850,7 +928,10 @@ async fn create_technician(
     .await
     .map_err(|error| {
         tracing::error!(%error, "failed to create technician account");
-        ApiError::new(StatusCode::CONFLICT, "technician account could not be created")
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "technician account could not be created",
+        )
     })?;
     let created_user_id = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM users WHERE organisation_id = $1 AND lower(email) = lower($2)",
@@ -861,9 +942,14 @@ async fn create_technician(
     .await
     .map_err(|_| ApiError::internal())?;
     write_audit_event(
-        &state.db, administrator.organisation_id, Some(administrator.user_id), Some(created_user_id),
-        "admin.technician_created", serde_json::json!({"role": role}),
-    ).await?;
+        &state.db,
+        administrator.organisation_id,
+        Some(administrator.user_id),
+        Some(created_user_id),
+        "admin.technician_created",
+        serde_json::json!({"role": role}),
+    )
+    .await?;
     Ok(StatusCode::CREATED)
 }
 
@@ -874,7 +960,10 @@ async fn disable_technician(
 ) -> Result<Json<AccountStatusResponse>, ApiError> {
     let administrator = authenticate(&state.db, &headers).await?;
     if administrator.role != "organisation_admin" {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator role required"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "administrator role required",
+        ));
     }
     let mut tx = state.db.begin().await.map_err(|_| ApiError::internal())?;
     let updated = sqlx::query(
@@ -900,7 +989,10 @@ async fn disable_technician(
         .await
         .map_err(|_| ApiError::internal())?;
         sqlx::query("DELETE FROM user_mfa_recovery_codes WHERE user_id = $1")
-            .bind(user_id).execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal())?;
         sqlx::query("DELETE FROM user_mfa_enrolments WHERE user_id = $1")
             .bind(user_id).execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
         sqlx::query(
@@ -908,11 +1000,17 @@ async fn disable_technician(
                 (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
              VALUES ($1, $2, $3, 'admin.technician_disabled', '{}'::jsonb)",
         )
-        .bind(administrator.organisation_id).bind(administrator.user_id).bind(user_id)
-        .execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+        .bind(administrator.organisation_id)
+        .bind(administrator.user_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal())?;
     }
     tx.commit().await.map_err(|_| ApiError::internal())?;
-    Ok(Json(AccountStatusResponse { updated: updated.rows_affected() == 1 }))
+    Ok(Json(AccountStatusResponse {
+        updated: updated.rows_affected() == 1,
+    }))
 }
 
 async fn reset_technician_mfa(
@@ -931,14 +1029,21 @@ async fn reset_technician_mfa(
          WHERE id = $1 AND organisation_id = $2 AND status = 'active'
            AND mfa_enabled_at IS NOT NULL",
     )
-    .bind(user_id).bind(administrator.organisation_id)
-    .execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+    .bind(user_id)
+    .bind(administrator.organisation_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal())?;
     if updated.rows_affected() == 1 {
         sqlx::query(
             "UPDATE technician_sessions SET revoked_at = NOW()
              WHERE user_id = $1 AND organisation_id = $2 AND revoked_at IS NULL",
-        ).bind(user_id).bind(administrator.organisation_id)
-         .execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+        )
+        .bind(user_id)
+        .bind(administrator.organisation_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal())?;
         sqlx::query("DELETE FROM user_mfa_recovery_codes WHERE user_id = $1")
             .bind(user_id).execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
         sqlx::query("DELETE FROM user_mfa_enrolments WHERE user_id = $1")
@@ -947,8 +1052,13 @@ async fn reset_technician_mfa(
             "INSERT INTO security_audit_events
                 (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
              VALUES ($1, $2, $3, 'admin.technician_mfa_reset', '{}'::jsonb)",
-        ).bind(administrator.organisation_id).bind(administrator.user_id).bind(user_id)
-         .execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+        )
+        .bind(administrator.organisation_id)
+        .bind(administrator.user_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal())?;
     }
     tx.commit().await.map_err(|_| ApiError::internal())?;
     Ok(Json(AccountStatusResponse { updated: updated.rows_affected() == 1 }))
@@ -1345,8 +1455,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/mfa/recover", post(recover_mfa_login))
         .route("/v1/admin/technicians", post(create_technician))
-        .route("/v1/admin/technicians/:user_id/disable", post(disable_technician))
-        .route("/v1/admin/technicians/:user_id/mfa-reset", post(reset_technician_mfa))
+        .route(
+            "/v1/admin/technicians/:user_id/disable",
+            post(disable_technician),
+        )
+        .route(
+            "/v1/admin/technicians/:user_id/mfa-reset",
+            post(reset_technician_mfa),
+        )
         .route("/v1/auth/logout", post(logout))
         .route("/v1/admin/enrollment-grants", post(create_enrollment_grant))
         .route(
