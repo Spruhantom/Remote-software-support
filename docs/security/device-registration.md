@@ -119,16 +119,16 @@ Run the bootstrap command only on a trusted host with access to the intended dat
 
 Every active technician must enrol MFA before login. Use an authenticator app that supports standard six-digit TOTP:
 
-1. Send `POST /v1/auth/mfa/enrol` with JSON `{"email":"admin@example.com","password":"<password>"}`.
+1. Send `POST /v1/auth/mfa/enrol` with JSON `{"organisation_id":"<organisation-uuid-from-bootstrap>","email":"admin@example.com","password":"<password>"}`.
 2. The API returns a Base32 secret. Add it manually to the authenticator app as a TOTP account named TomOS Remote Support. The secret is shown only in this setup response.
-3. Send `POST /v1/auth/mfa/confirm` with `{"email":"admin@example.com","code":"123456"}` using the current authenticator code.
+3. Send `POST /v1/auth/mfa/confirm` with `{"organisation_id":"<organisation-uuid-from-bootstrap>","email":"admin@example.com","code":"123456"}` using the current authenticator code.
 4. On successful confirmation the API enables MFA and returns an eight-hour bearer session.
 
 The server encrypts TOTP seeds at rest using ChaCha20-Poly1305 and the separate `TOMOS_MFA_ENCRYPTION_KEY`. TOTP verification accepts the current 30-second time step plus one adjacent step on either side.
 
 ### Login and logout
 
-`POST /v1/auth/login` accepts `email`, `password` and the current six-digit `code`. It returns an eight-hour opaque bearer token. Only a SHA-256 hash of the token is stored in PostgreSQL. Send it as `Authorization: Bearer <access-token>` to protected endpoints.
+`POST /v1/auth/login` accepts `organisation_id`, `email`, `password` and the current six-digit `code`. It returns an eight-hour opaque bearer token. Only a SHA-256 hash of the token is stored in PostgreSQL. Send it as `Authorization: Bearer <access-token>` to protected endpoints.
 
 `POST /v1/auth/logout` revokes the current session. Disabled accounts, accounts without MFA, expired sessions and revoked sessions are rejected.
 
