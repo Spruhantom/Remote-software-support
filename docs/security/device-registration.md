@@ -69,9 +69,18 @@ Supported operating-system values are `linux` and `windows`. On success the API 
 
 The API locks the challenge and grant in a database transaction, checks expiry/revocation/consumption, verifies proof-of-possession, inserts the device and consumes both the challenge and grant atomically. A replay, invalid proof, expired challenge, revoked grant or already-consumed grant cannot create a device.
 
-## API configuration
+## API configuration and local startup
 
-Set `DATABASE_URL` and `TOMOS_API_BIND`. On startup the API applies embedded SQL migrations. For local development, copy `.env.example` to `.env`, set a strong PostgreSQL password, start PostgreSQL with Docker Compose, and export the connection string before running the API.
+The API loads a local `.env` file when present. On startup it connects to PostgreSQL and applies the embedded SQL migrations.
+
+```sh
+cp .env.example .env
+# Edit .env and replace the example PostgreSQL password with a strong secret.
+docker compose up -d postgres
+cargo run -p tomos-api
+```
+
+The API listens on `127.0.0.1:8080` by default. Set `TOMOS_API_BIND` in `.env` to change the bind address. Do not bind to a public interface without a TLS reverse proxy, strict firewalling, rate limits and secret-redacting request logs.
 
 ## Security boundary and remaining work
 
