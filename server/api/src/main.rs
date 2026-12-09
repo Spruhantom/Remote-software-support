@@ -574,7 +574,7 @@ async fn confirm_mfa_enrolment(
     let step = matching_totp_step(&secret, &request.code)
         .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "invalid MFA code"))?;
 
-    sqlx::query(
+    let enabled = sqlx::query(
         "UPDATE users
          SET mfa_secret_encrypted = $2, mfa_enabled_at = NOW(), last_totp_step = $3
          WHERE id = $1 AND mfa_enabled_at IS NULL",
@@ -588,6 +588,9 @@ async fn confirm_mfa_enrolment(
         tracing::error!(%error, "failed to enable technician MFA");
         ApiError::internal()
     })?;
+    if enabled.rows_affected() != 1 {
+        return Err(ApiError::new(StatusCode::CONFLICT, "MFA enrolment has already been completed"));
+    }
     sqlx::query("DELETE FROM user_mfa_enrolments WHERE user_id = $1")
         .bind(user_id)
         .execute(&mut *transaction)
@@ -665,6 +668,15 @@ async fn login(
     };
     if !consume_totp_step(&state.db, user_id, step).await? {
         record_login_failure(&state.db, organisation_id, &request.email).await?;
+        write_audit_event(
+            &state.db,
+            organisation_id,
+            None,
+            Some(user_id),
+            "auth.login_failed",
+            serde_json::json!({"reason": "totp_replay"}),
+        )
+        .await?;
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
     }
     clear_login_failures(&state.db, organisation_id, &request.email).await?;
