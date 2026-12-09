@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn default_bind_address_is_loopback() {
-        // Keep the default listener private to the local machine.
-        assert_eq!("127.0.0.1:8080".parse::<SocketAddr>().unwrap().ip().is_loopback(), true);
+        let address: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        assert!(address.ip().is_loopback());
     }
 }
