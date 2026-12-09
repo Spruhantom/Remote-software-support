@@ -1366,8 +1366,8 @@ mod tests {
 
     #[test]
     fn totp_rejects_malformed_codes() {
-        assert!(!verify_totp(b"secret", "12345"));
-        assert!(!verify_totp(b"secret", "abcdef"));
+        assert_eq!(matching_totp_step(b"secret", "12345"), None);
+        assert_eq!(matching_totp_step(b"secret", "abcdef"), None);
     }
 
     #[test]
