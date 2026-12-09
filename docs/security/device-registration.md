@@ -1,30 +1,83 @@
-# Device registration protocol — implementation contract
+# Device registration protocol
 
-This document defines the server-side work required to safely use the Ed25519 proof verifier in `tomos-identity`. The verifier is a cryptographic primitive, not a complete registration service.
+TomOS Remote Support now has a first server-side registration flow. It uses short-lived, tenant- and device-scoped enrollment grants. Grant creation is deliberately an administrator-only database operation for this phase; there is no public grant-issuance endpoint until technician authentication and authorisation exist.
 
-## Intended flow
+## Provision an enrolment grant
 
-1. An authenticated technician or authorised customer workflow creates a pending device registration scoped to one organisation.
-2. The server generates a 32-byte challenge using an operating-system cryptographically secure random source. The challenge record stores the organisation ID, proposed device ID, expiry, creation purpose and a unique registration-attempt ID.
-3. The customer agent generates an Ed25519 key pair locally. The private key never leaves the device and is stored using the platform's protected key store where available.
-4. The agent signs the verifier's domain-separated registration message, which includes the device ID and challenge.
-5. The server loads the pending challenge, verifies that it is unexpired and unused, checks the organisation and device binding, and calls `DeviceIdentity::verify_registration_proof`.
-6. The server atomically consumes the challenge and creates the organisation-scoped device record in one database transaction. A failed or replayed attempt must not create or modify a device.
-7. The server returns a receipt containing the device ID and public-key fingerprint. It must not return private key material.
+Generate a high-entropy bearer token on a trusted administrator workstation. Keep the token private and deliver it to the intended customer agent over a separate trusted channel.
 
-## Mandatory safeguards
+```sh
+TOKEN="$(openssl rand -hex 32)"
+TOKEN_HASH="$(printf '%s' "$TOKEN" | sha256sum | awk '{print $1}')"
+printf 'One-time enrollment token: %s\n' "$TOKEN"
+printf 'Store this hash in PostgreSQL: %s\n' "$TOKEN_HASH"
+```
 
-- Challenge generation must use a cryptographically secure random source, never a timestamp, UUID alone, counter or predictable PRNG.
-- Challenges must be short-lived, single-use and consumed atomically to prevent replay races.
-- The challenge must be bound to the organisation, device ID and registration attempt; do not accept a challenge issued for another tenant or device.
-- Apply rate limits to challenge issuance and proof failures.
-- Do not log challenges, signatures, private keys, authentication tokens or other reusable secrets.
-- Use TLS for the registration exchange.
-- Enforce tenant authorisation in the API and database transaction; a valid signature does not authorise cross-tenant access.
-- Key rotation and revocation must invalidate the prior key for subsequent authentication.
-- Return generic external errors where detailed verification errors could aid enumeration; retain safe structured audit events.
-- Do not enable unattended access as a side effect of device registration.
+Choose an organisation UUID that already exists and a fresh device UUID. Insert only the SHA-256 hash, never the bearer token itself:
 
-## Current status
+```sql
+INSERT INTO device_enrollment_grants
+    (id, organisation_id, device_id, token_hash, expires_at)
+VALUES
+    ('<grant-uuid>', '<organisation-uuid>', '<device-uuid>',
+     decode('<sha256-token-hash>', 'hex'), NOW() + INTERVAL '30 minutes');
+```
 
-The Ed25519 verification primitive and focused unit tests are implemented. The API challenge store, persistent one-time challenge consumption, agent key management and registration endpoint remain unimplemented. Do not deploy this protocol for customer use until those parts and integration tests are complete.
+The grant reserves one device ID in one organisation. It can be used to complete one registration only. Revoke an unused grant with:
+
+```sql
+UPDATE device_enrollment_grants
+SET revoked_at = NOW()
+WHERE id = '<grant-uuid>' AND consumed_at IS NULL;
+```
+
+## HTTP flow
+
+All production traffic must use HTTPS. The API defaults to loopback binding and should be placed behind a TLS-terminating reverse proxy with request-size limits, rate limits and access logging configured to redact the Authorization header.
+
+### 1. Request a challenge
+
+`POST /v1/device-registrations/challenges`
+
+Header: `Authorization: Bearer <one-time-enrollment-token>`
+
+The response contains `challenge_id`, the preassigned `device_id`, a 32-byte random challenge encoded as lowercase hex, and a 300-second expiry. Only one unexpired challenge may exist per grant. Expired challenges are retired when a new challenge is requested.
+
+### 2. Sign the challenge on the customer device
+
+The agent creates an Ed25519 key pair locally and stores the private key in the operating system's protected key store. It signs the bytes returned by `tomos_identity::registration_proof_message(device_id, challenge)`. The helper applies the protocol domain separator and binds the signature to the device ID.
+
+The private key must never be sent to the server, written to logs, or included in diagnostic bundles.
+
+### 3. Complete registration
+
+`POST /v1/device-registrations/complete`
+
+JSON body:
+
+```json
+{
+  "challenge_id": "<challenge-uuid>",
+  "public_key": "<32-byte-public-key-as-hex>",
+  "signature": "<64-byte-ed25519-signature-as-hex>",
+  "display_name": "Customer workstation",
+  "operating_system": "linux"
+}
+```
+
+Supported operating-system values are `linux` and `windows`. On success the API returns the organisation and device IDs plus the SHA-256 public-key fingerprint. It never returns private key material.
+
+The API locks the challenge and grant in a database transaction, checks expiry/revocation/consumption, verifies proof-of-possession, inserts the device and consumes both the challenge and grant atomically. A replay, invalid proof, expired challenge, revoked grant or already-consumed grant cannot create a device.
+
+## API configuration
+
+Set `DATABASE_URL` and `TOMOS_API_BIND`. On startup the API applies embedded SQL migrations. For local development, copy `.env.example` to `.env`, set a strong PostgreSQL password, start PostgreSQL with Docker Compose, and export the connection string before running the API.
+
+## Security boundary and remaining work
+
+- The enrollment token is a bearer capability. Anyone holding it can attempt to enrol the one device reserved by that grant until it expires, is revoked or is consumed.
+- Grant issuance is not yet tied to a technician login because technician authentication and MFA are not implemented. Only trusted administrators should provision grants directly in the database.
+- Put the API behind TLS, rate limiting and request logging that redacts secrets. The API currently does not implement application-level rate limiting.
+- The API does not yet implement device key rotation, device revocation, audit-event persistence, or the customer agent's secure key generation/storage.
+- A successful device registration does not enable unattended access or grant remote-control permissions.
+- Run database-backed integration tests and a security review before production use.
