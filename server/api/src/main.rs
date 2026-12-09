@@ -1057,9 +1057,15 @@ async fn reset_technician_mfa(
         .await
         .map_err(|_| ApiError::internal())?;
         sqlx::query("DELETE FROM user_mfa_recovery_codes WHERE user_id = $1")
-            .bind(user_id).execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal())?;
         sqlx::query("DELETE FROM user_mfa_enrolments WHERE user_id = $1")
-            .bind(user_id).execute(&mut *tx).await.map_err(|_| ApiError::internal())?;
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal())?;
         sqlx::query(
             "INSERT INTO security_audit_events
                 (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
