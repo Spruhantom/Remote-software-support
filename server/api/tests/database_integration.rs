@@ -31,12 +31,14 @@ async fn enrollment_grants_are_tenant_scoped_and_single_use() {
     let grant_id = Uuid::new_v4();
     let token_hash = vec![7_u8; 32];
 
-    sqlx::query("INSERT INTO organisations (id, name) VALUES ($1, 'Integration A'), ($2, 'Integration B')")
-        .bind(organisation_a)
-        .bind(organisation_b)
-        .execute(&pool)
-        .await
-        .expect("organisations should be inserted");
+    sqlx::query(
+        "INSERT INTO organisations (id, name) VALUES ($1, 'Integration A'), ($2, 'Integration B')",
+    )
+    .bind(organisation_a)
+    .bind(organisation_b)
+    .execute(&pool)
+    .await
+    .expect("organisations should be inserted");
 
     sqlx::query(
         "INSERT INTO device_enrollment_grants
