@@ -4,7 +4,7 @@ mod audit_chain;
 use audit_chain::{
     checkpoint_hash, event_hash, AuditCheckpointPayload, AuditEventPayload, SignedAuditCheckpoint,
 };
-use ed25519_dalek::{Signer, SigningKey, Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use rand::{rngs::OsRng, RngCore};
 use sqlx::{postgres::PgPoolOptions, types::Json, FromRow};
 use std::{env, error::Error, fs, path::Path};
@@ -114,7 +114,7 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
 
     let mut expected_hash = expected_start_hash;
     for row in &rows {
-        if row.chain_version != 1 || row.previous_hash.as_slice() != expected_hash {
+        if row.chain_version != 1 || row.previous_hash.as_slice() != expected_hash.as_slice() {
             return Err(format!("audit chain link mismatch at event {}", row.id).into());
         }
         let payload = AuditEventPayload {
@@ -127,14 +127,14 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
             occurred_at: row.occurred_at.clone(),
         };
         let computed = event_hash(&expected_hash, &payload)?;
-        if row.event_hash.as_slice() != computed {
+        if row.event_hash.as_slice() != computed.as_slice() {
             return Err(format!("audit event hash mismatch at event {}", row.id).into());
         }
         expected_hash = computed;
     }
 
     let last = rows.last().ok_or("no audit events available")?;
-    if head_event_id != Some(last.id) || head_hash.as_slice() != expected_hash {
+    if head_event_id != Some(last.id) || head_hash.as_slice() != expected_hash.as_slice() {
         return Err("audit chain head does not match the verified event stream".into());
     }
 
@@ -218,7 +218,7 @@ fn verify_checkpoint(path: &Path, trusted_public_key: &str) -> Result<()> {
     }
     let signature_bytes = decode_hex::<64>(&envelope.signature)?;
     let signature = Signature::from_bytes(&signature_bytes);
-    verifying_key.verify(&computed_hash, &signature)?;
+    verifying_key.verify_strict(&computed_hash, &signature)?;
 
     println!(
         "VALID: signed checkpoint {} covers organisation {} events {}..{}.",
