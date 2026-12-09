@@ -12,7 +12,10 @@
 - [x] One-outstanding-challenge-per-grant and atomic one-time grant/challenge consumption.
 - [x] Device registration API with Ed25519 proof-of-possession and organisation binding.
 - [x] Linux and Windows CI workflow.
-- [ ] Technician authentication, MFA and authorised grant issuance.
+- [x] Argon2id technician password authentication and first-administrator bootstrap command.
+- [x] TOTP MFA enrolment and verification with encrypted secret storage.
+- [x] Eight-hour opaque bearer sessions with hashed storage and logout revocation.
+- [x] Organisation-admin-only technician creation and tenant-scoped enrolment grant creation/revocation.
 - [ ] Customer-agent key generation and OS-backed private-key storage.
 - [ ] Device key rotation and revocation.
 - [ ] Application-level rate limiting and registration audit events.
