@@ -176,7 +176,6 @@ struct RevocationResponse {
 #[derive(Clone)]
 struct AuthenticatedTechnician {
     organisation_id: Uuid,
-    user_id: Uuid,
     role: String,
 }
 
@@ -508,8 +507,8 @@ async fn authenticate(
     headers: &HeaderMap,
 ) -> Result<AuthenticatedTechnician, ApiError> {
     let token = bearer_token(headers)?;
-    let record = sqlx::query_as::<_, (Uuid, Uuid, String)>(
-        "SELECT s.organisation_id, s.user_id, u.role
+    let record = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT s.organisation_id, u.role
          FROM technician_sessions s
          JOIN users u ON u.id = s.user_id
                     AND u.organisation_id = s.organisation_id
@@ -530,8 +529,7 @@ async fn authenticate(
 
     Ok(AuthenticatedTechnician {
         organisation_id: record.0,
-        user_id: record.1,
-        role: record.2,
+        role: record.1,
     })
 }
 
