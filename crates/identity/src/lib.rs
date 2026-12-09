@@ -39,14 +39,22 @@ impl DeviceIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn rejects_wrong_key_length() {
-        let id = DeviceIdentity { device_id: DeviceId::new(), public_key: vec![0; 31] };
+        let id = DeviceIdentity {
+            device_id: DeviceId::new(),
+            public_key: vec![0; 31],
+        };
         assert_eq!(id.validate(), Err(IdentityError::InvalidPublicKeyLength));
     }
+
     #[test]
     fn fingerprint_has_expected_length() {
-        let id = DeviceIdentity { device_id: DeviceId::new(), public_key: vec![7; 32] };
+        let id = DeviceIdentity {
+            device_id: DeviceId::new(),
+            public_key: vec![7; 32],
+        };
         assert_eq!(id.fingerprint().unwrap().len(), 64);
     }
 }
