@@ -160,7 +160,8 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
     };
     let digest = checkpoint_hash(&payload)?;
     let signature = signing_key.sign(&digest);
-    let public_key = hex::encode(signing_key.verifying_key().to_bytes());
+    let public_key_bytes = signing_key.verifying_key().to_bytes();
+    let public_key = hex::encode(public_key_bytes);
     let envelope = SignedAuditCheckpoint {
         payload: payload.clone(),
         checkpoint_hash: hex::encode(digest),
@@ -176,8 +177,8 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
         "INSERT INTO security_audit_anchors
             (anchor_id, organisation_id, first_event_id, last_event_id, event_count,
              last_event_hash, previous_checkpoint_hash, checkpoint_hash, signature,
-             signing_key_id, checkpoint_payload)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+             signing_public_key, signing_key_id, checkpoint_payload)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(anchor_id)
     .bind(organisation_id)
@@ -188,6 +189,7 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
     .bind(previous_anchor.as_ref().map(|anchor| anchor.1.as_slice()))
     .bind(digest.as_slice())
     .bind(signature.to_bytes().as_slice())
+    .bind(public_key_bytes.as_slice())
     .bind(&payload.signing_key_id)
     .bind(payload_json)
     .execute(&mut *tx)
@@ -202,7 +204,7 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
     Ok(())
 }
 
-fn verify_checkpoint(path: &Path, trusted_public_key: &str) -> Result<()> {
+fn verify_checkpoint(path: &Path, trusted_public_key: &str) -> Result<SignedAuditCheckpoint> {
     let envelope: SignedAuditCheckpoint = serde_json::from_slice(&fs::read(path)?)?;
     let trusted_bytes = decode_hex::<32>(trusted_public_key)?;
     let embedded_bytes = decode_hex::<32>(&envelope.public_key)?;
@@ -227,7 +229,7 @@ fn verify_checkpoint(path: &Path, trusted_public_key: &str) -> Result<()> {
         envelope.payload.first_event_id,
         envelope.payload.last_event_id
     );
-    Ok(())
+    Ok(envelope)
 }
 
 async fn record_export(args: ExportArgs) -> Result<()> {
