@@ -19,7 +19,7 @@
 - [ ] Customer-agent key generation and OS-backed private-key storage.
 - [ ] Device key rotation and revocation.
 - [ ] Application-level rate limiting and registration audit events.
-- [ ] Database-backed integration tests and cross-tenant negative tests.
+- [x] PostgreSQL integration coverage for cross-organisation grant isolation, tenant-scoped revocation and one-time consumption.
 - [ ] Session API and consent delivery to the customer agent.
 - [ ] Signalling service with short-lived credentials.
 - [ ] Audit persistence and tamper-evident export.
