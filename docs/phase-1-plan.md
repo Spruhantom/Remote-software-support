@@ -18,11 +18,18 @@
 - [x] Organisation-admin-only technician creation and tenant-scoped enrolment grant creation/revocation.
 - [ ] Customer-agent key generation and OS-backed private-key storage.
 - [ ] Device key rotation and revocation.
-- [ ] Application-level rate limiting and registration audit events.
+- [x] Database-backed per-account login throttling and temporary lockout.
+- [x] One-time TOTP time-step consumption to prevent replay.
+- [x] One-time MFA recovery codes with hashed storage and recovery login.
+- [x] Administrator MFA reset with session revocation.
+- [x] Technician account disablement with immediate session revocation.
+- [x] Organisation-scoped append-only security audit events and mutation guards.
+- [ ] Per-IP/global edge rate limiting and external audit-event anchoring.
 - [x] PostgreSQL integration coverage for cross-organisation grant isolation, tenant-scoped revocation and one-time consumption.
 - [ ] Session API and consent delivery to the customer agent.
 - [ ] Signalling service with short-lived credentials.
-- [ ] Audit persistence and tamper-evident export.
+- [x] Security audit persistence for authentication and technician administration.
+- [ ] External audit-event anchoring and tamper-evident export.
 - [ ] Deployment hardening, backup/restore and operational documentation.
 
 ## Acceptance criteria
