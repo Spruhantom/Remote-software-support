@@ -90,11 +90,7 @@ mod tests {
     use super::*;
 
     fn pending() -> SupportSession {
-        SupportSession::new(
-            OrganisationId::new(),
-            DeviceId::new(),
-            AccessMode::Attended,
-        )
+        SupportSession::new(OrganisationId::new(), DeviceId::new(), AccessMode::Attended)
     }
 
     #[test]
