@@ -15,6 +15,8 @@ ALTER TABLE security_audit_events
             AND octet_length(event_hash) = 32)
     );
 
+ALTER TABLE security_audit_events ALTER COLUMN chain_version SET DEFAULT 1;
+
 CREATE INDEX idx_security_audit_chain_events
     ON security_audit_events(organisation_id, id)
     WHERE chain_version = 1;
@@ -91,3 +93,51 @@ CREATE TRIGGER security_audit_anchors_no_truncate
 CREATE TRIGGER security_audit_anchor_exports_no_truncate
     BEFORE TRUNCATE ON security_audit_anchor_exports
     FOR EACH STATEMENT EXECUTE FUNCTION reject_security_anchor_mutation();
+
+-- Reject new unchained rows and require every new event to extend the current
+-- organisation chain head. The AFTER trigger advances the head in the same
+-- transaction as the immutable event insert.
+CREATE FUNCTION enforce_security_audit_chain_link() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    current_hash BYTEA;
+BEGIN
+    IF NEW.chain_version <> 1
+       OR NEW.previous_hash IS NULL
+       OR NEW.event_hash IS NULL
+       OR octet_length(NEW.previous_hash) <> 32
+       OR octet_length(NEW.event_hash) <> 32 THEN
+        RAISE EXCEPTION 'new security audit events must be hash chained';
+    END IF;
+
+    SELECT last_event_hash INTO current_hash
+    FROM security_audit_chain_heads
+    WHERE organisation_id = NEW.organisation_id
+    FOR UPDATE;
+
+    IF NOT FOUND OR NEW.previous_hash <> current_hash THEN
+        RAISE EXCEPTION 'security audit event does not extend the current chain head';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION advance_security_audit_chain_head() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE security_audit_chain_heads
+    SET last_event_id = NEW.id,
+        last_event_hash = NEW.event_hash,
+        updated_at = NOW()
+    WHERE organisation_id = NEW.organisation_id;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER security_audit_events_require_chain
+    BEFORE INSERT ON security_audit_events
+    FOR EACH ROW EXECUTE FUNCTION enforce_security_audit_chain_link();
+
+CREATE TRIGGER security_audit_events_advance_chain
+    AFTER INSERT ON security_audit_events
+    FOR EACH ROW EXECUTE FUNCTION advance_security_audit_chain_head();
