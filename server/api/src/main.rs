@@ -5,7 +5,10 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use argon2::{password_hash::{PasswordHash, PasswordHasher, SaltString}, Argon2, PasswordVerifier};
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, SaltString},
+    Argon2, PasswordVerifier,
+};
 use chacha20poly1305::{
     aead::{Aead, KeyInit},
     ChaCha20Poly1305, Nonce,
@@ -17,7 +20,11 @@ use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool};
-use std::{env, net::SocketAddr, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    env,
+    net::SocketAddr,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use subtle::ConstantTimeEq;
 use tomos_common::DeviceId;
 use tomos_identity::{
@@ -258,7 +265,8 @@ fn verify_totp(secret: &[u8], supplied: &str) -> bool {
         let adjusted = if *offset < 0 {
             now.as_secs().saturating_sub(TOTP_PERIOD_SECONDS)
         } else {
-            now.as_secs().saturating_add((*offset as u64) * TOTP_PERIOD_SECONDS)
+            now.as_secs()
+                .saturating_add((*offset as u64) * TOTP_PERIOD_SECONDS)
         };
         totp_code(secret, adjusted)
             .map(|expected| expected.as_bytes().ct_eq(supplied.as_bytes()).unwrap_u8() == 1)
@@ -268,7 +276,11 @@ fn verify_totp(secret: &[u8], supplied: &str) -> bool {
 
 fn verify_password(encoded_hash: &str, password: &str) -> bool {
     PasswordHash::new(encoded_hash)
-        .map(|parsed| Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
+        .map(|parsed| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok()
+        })
         .unwrap_or(false)
 }
 
@@ -339,14 +351,23 @@ async fn begin_mfa_enrolment(
     let Some((user_id, _organisation_id, password_hash, _role, _old_secret, mfa_enabled)) =
         find_user_by_email(&state.db, &request.email).await?
     else {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     };
 
     if !verify_password(&password_hash, &request.password) {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     }
     if mfa_enabled {
-        return Err(ApiError::new(StatusCode::CONFLICT, "MFA is already enabled"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "MFA is already enabled",
+        ));
     }
 
     let mut secret_bytes = [0_u8; 20];
@@ -388,7 +409,10 @@ async fn confirm_mfa_enrolment(
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid MFA code"));
     };
     if mfa_enabled {
-        return Err(ApiError::new(StatusCode::CONFLICT, "MFA is already enabled"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "MFA is already enabled",
+        ));
     }
 
     let mut transaction = state.db.begin().await.map_err(|error| {
@@ -449,11 +473,17 @@ async fn login(
     let Some((user_id, organisation_id, password_hash, role, encrypted_secret, mfa_enabled)) =
         find_user_by_email(&state.db, &request.email).await?
     else {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     };
 
     if !verify_password(&password_hash, &request.password) {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     }
     if !mfa_enabled {
         return Err(ApiError::new(
@@ -464,7 +494,10 @@ async fn login(
     let encrypted = encrypted_secret.ok_or_else(ApiError::internal)?;
     let secret = decrypt_mfa_secret(&encrypted)?;
     if !verify_totp(&secret, &request.code) {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid credentials"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid credentials",
+        ));
     }
 
     create_session(&state.db, organisation_id, user_id, role).await
@@ -530,18 +563,30 @@ async fn create_technician(
 ) -> Result<StatusCode, ApiError> {
     let administrator = authenticate(&state.db, &headers).await?;
     if administrator.role != "organisation_admin" {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator role required"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "administrator role required",
+        ));
     }
     let email = request.email.trim().to_ascii_lowercase();
     if email.is_empty() || email.len() > 254 || !email.contains('@') {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid email address"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid email address",
+        ));
     }
     if request.password.len() < 12 || request.password.len() > 128 {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "password must be between 12 and 128 characters"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "password must be between 12 and 128 characters",
+        ));
     }
     let role = request.role.unwrap_or_else(|| "technician".to_string());
     if role != "technician" && role != "organisation_admin" {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid technician role"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid technician role",
+        ));
     }
     let salt = SaltString::generate(&mut OsRng);
     let password_hash = Argon2::default()
@@ -561,7 +606,10 @@ async fn create_technician(
     .await
     .map_err(|error| {
         tracing::error!(%error, "failed to create technician account");
-        ApiError::new(StatusCode::CONFLICT, "technician account could not be created")
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "technician account could not be created",
+        )
     })?;
     Ok(StatusCode::CREATED)
 }
@@ -573,12 +621,18 @@ async fn create_enrollment_grant(
 ) -> Result<Json<CreateGrantResponse>, ApiError> {
     let technician = authenticate(&state.db, &headers).await?;
     if technician.role != "organisation_admin" {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator role required"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "administrator role required",
+        ));
     }
 
     let ttl = request.expires_in_seconds.unwrap_or(1800);
     if !(60..=86_400).contains(&ttl) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "grant expiry must be 60 to 86400 seconds"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "grant expiry must be 60 to 86400 seconds",
+        ));
     }
 
     let already_registered = sqlx::query_scalar::<_, bool>(
@@ -596,7 +650,10 @@ async fn create_enrollment_grant(
         ApiError::internal()
     })?;
     if already_registered {
-        return Err(ApiError::new(StatusCode::CONFLICT, "device is already registered"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "device is already registered",
+        ));
     }
 
     let token = create_random_token();
@@ -633,7 +690,10 @@ async fn revoke_enrollment_grant(
 ) -> Result<Json<RevocationResponse>, ApiError> {
     let technician = authenticate(&state.db, &headers).await?;
     if technician.role != "organisation_admin" {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator role required"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "administrator role required",
+        ));
     }
 
     let result = sqlx::query(
@@ -712,7 +772,10 @@ async fn create_challenge(
         ApiError::internal()
     })?;
     if active_challenge.is_some() {
-        return Err(ApiError::new(StatusCode::CONFLICT, "an active registration challenge already exists"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "an active registration challenge already exists",
+        ));
     }
 
     let challenge_id = Uuid::new_v4();
@@ -755,11 +818,17 @@ async fn complete_registration(
         || request.display_name.len() > 120
         || request.display_name.chars().any(char::is_control)
     {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid device display name"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid device display name",
+        ));
     }
     let operating_system = request.operating_system.to_ascii_lowercase();
     if operating_system != "linux" && operating_system != "windows" {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "unsupported operating system"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "unsupported operating system",
+        ));
     }
     let public_key = decode_hex::<ED25519_PUBLIC_KEY_LENGTH>(&request.public_key)?;
     let signature = decode_hex::<ED25519_SIGNATURE_LENGTH>(&request.signature)?;
@@ -781,7 +850,12 @@ async fn complete_registration(
         tracing::error!(%error, "failed to load registration challenge");
         ApiError::internal()
     })?
-    .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "registration challenge is invalid or expired"))?;
+    .ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "registration challenge is invalid or expired",
+        )
+    })?;
 
     let (grant_id, organisation_id, device_id, challenge_bytes) = pending;
     let grant = sqlx::query_scalar::<_, Uuid>(
@@ -797,18 +871,27 @@ async fn complete_registration(
         ApiError::internal()
     })?;
     if grant.is_none() {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "registration challenge is invalid or expired"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "registration challenge is invalid or expired",
+        ));
     }
 
-    let challenge: [u8; REGISTRATION_CHALLENGE_LENGTH] =
-        challenge_bytes.try_into().map_err(|_| ApiError::internal())?;
+    let challenge: [u8; REGISTRATION_CHALLENGE_LENGTH] = challenge_bytes
+        .try_into()
+        .map_err(|_| ApiError::internal())?;
     let identity = DeviceIdentity {
         device_id: DeviceId(device_id),
         public_key: public_key.to_vec(),
     };
-    identity.verify_registration_proof(&challenge, &signature).map_err(|_| {
-        ApiError::new(StatusCode::UNAUTHORIZED, "device identity proof was rejected")
-    })?;
+    identity
+        .verify_registration_proof(&challenge, &signature)
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "device identity proof was rejected",
+            )
+        })?;
     let fingerprint = identity.fingerprint().map_err(|_| ApiError::internal())?;
 
     sqlx::query(
@@ -825,7 +908,10 @@ async fn complete_registration(
     .await
     .map_err(|error| {
         tracing::error!(%error, "failed to create registered device");
-        ApiError::new(StatusCode::CONFLICT, "device registration could not be completed")
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "device registration could not be completed",
+        )
     })?;
 
     let challenge_update = sqlx::query(
@@ -851,7 +937,10 @@ async fn complete_registration(
         ApiError::internal()
     })?;
     if challenge_update.rows_affected() != 1 || grant_update.rows_affected() != 1 {
-        return Err(ApiError::new(StatusCode::CONFLICT, "registration grant has already been consumed"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "registration grant has already been consumed",
+        ));
     }
     transaction.commit().await.map_err(|error| {
         tracing::error!(%error, "failed to commit device registration");
@@ -870,13 +959,18 @@ async fn complete_registration(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = dotenvy::dotenv();
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
         .init();
 
     let _ = mfa_encryption_key()?;
-    let database_url = env::var("DATABASE_URL")
-        .map_err(|_| "DATABASE_URL must be set before starting the API")?;
-    let pool = PgPoolOptions::new().max_connections(10).connect(&database_url).await?;
+    let database_url =
+        env::var("DATABASE_URL").map_err(|_| "DATABASE_URL must be set before starting the API")?;
+    let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&database_url)
+        .await?;
     sqlx::migrate!("../../migrations").run(&pool).await?;
 
     let state = AppState { db: pool };
@@ -888,9 +982,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/admin/technicians", post(create_technician))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/admin/enrollment-grants", post(create_enrollment_grant))
-        .route("/v1/admin/enrollment-grants/:grant_id", axum::routing::delete(revoke_enrollment_grant))
-        .route("/v1/device-registrations/challenges", post(create_challenge))
-        .route("/v1/device-registrations/complete", post(complete_registration))
+        .route(
+            "/v1/admin/enrollment-grants/:grant_id",
+            axum::routing::delete(revoke_enrollment_grant),
+        )
+        .route(
+            "/v1/device-registrations/challenges",
+            post(create_challenge),
+        )
+        .route(
+            "/v1/device-registrations/complete",
+            post(complete_registration),
+        )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .with_state(state);
 
