@@ -37,13 +37,21 @@ cargo run -p tomos-api --bin audit_anchor -- create <organisation-uuid> /secure/
 
 The command locks that organisation's chain head, verifies every not-yet-anchored event against its predecessor and the stored event hash, checks that the computed result matches the database chain head, signs a checkpoint and stores its metadata in PostgreSQL. It refuses to create a checkpoint if the chain is inconsistent or there are no new events.
 
+The scheduled exporter uses `prepare-export`: it reuses the oldest pending checkpoint if an earlier upload failed, otherwise it creates a new checkpoint. This makes upload retries safe and avoids leaving an unexported checkpoint that blocks the next run.
+
 Verify a checkpoint independently using the trusted public key obtained out of band:
 
 ```sh
 cargo run -p tomos-api --bin audit_anchor -- verify /secure/path/checkpoint.json <trusted-public-key-hex>
 ```
 
-This verifies the checkpoint payload digest and Ed25519 signature. It does not by itself prove that the checkpoint has been exported or that a database currently matches it; retain and verify the external object separately.
+This verifies the checkpoint payload digest and Ed25519 signature without trusting PostgreSQL. To additionally replay the event range against the database and compare the stored checkpoint record:
+
+```sh
+cargo run -p tomos-api --bin audit_anchor -- verify-db /secure/path/checkpoint.json <trusted-public-key-hex>
+```
+
+The database verification checks every event hash in the signed range and compares the final hash and stored signature metadata. Run signature verification on a separate machine with only the public key to retain an independent check.
 
 ## Export to immutable Amazon S3 storage
 
@@ -54,7 +62,7 @@ TOMOS_AUDIT_S3_BUCKET=company-tomos-audit
 TOMOS_AUDIT_RETENTION_UNTIL=2036-12-09T00:00:00Z
 ```
 
-The AWS identity used by the job should have only the bucket inspection and object-write permissions needed for the designated audit prefix. It must not have permission to delete objects or change bucket Object Lock configuration. The bucket must have Object Lock enabled at creation and versioning enabled.
+The job requires Cargo, the AWS CLI, `jq` and `sha256sum`. The AWS identity used by the job should have only the bucket Object Lock/versioning inspection and object-write/retention permissions needed for the designated audit prefix. It must not have permission to delete objects or change bucket Object Lock configuration. The bucket must have Object Lock enabled at creation and versioning enabled.
 
 Run:
 
@@ -62,7 +70,7 @@ Run:
 bash scripts/export-audit-anchor-s3.sh <organisation-uuid>
 ```
 
-The script checks Object Lock and versioning, creates and signs a checkpoint, uploads it with S3 Object Lock **COMPLIANCE** retention, requires an S3 version ID, then records an append-only export receipt in PostgreSQL. A compliance-retained object cannot be overwritten or deleted before its retention date, including by the account root user. Choose the retention period to match legal and business requirements; it cannot be shortened after the object is locked.
+The script checks Object Lock and versioning, reuses a pending checkpoint or creates and signs one, uploads it with S3 Object Lock **COMPLIANCE** retention, verifies the stored object's lock mode, requires an S3 version ID, then records an append-only export receipt in PostgreSQL. A compliance-retained object cannot be overwritten or deleted before its retention date, including by the account root user. Choose the retention period to match legal and business requirements; it cannot be shortened after the object is locked.
 
 Run this script from a separate, tightly controlled scheduled job (for example every 5–15 minutes), not from the API request path. Alert on failed exports, missing recent checkpoints and unexpected changes to the bucket's Object Lock configuration. A run with no new events exits without producing an anchor.
 
