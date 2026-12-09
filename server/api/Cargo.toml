@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 axum.workspace = true
+dotenvy.workspace = true
 hex.workspace = true
 rand.workspace = true
 serde.workspace = true
