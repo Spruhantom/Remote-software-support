@@ -23,3 +23,29 @@ jobs:
       - run: cargo check --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tomos
+          POSTGRES_PASSWORD: integration-test-password
+          POSTGRES_DB: tomos_remote_support_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tomos -d tomos_remote_support_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://tomos:integration-test-password@localhost:5432/tomos_remote_support_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p tomos-api --test database_integration
