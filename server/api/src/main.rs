@@ -128,16 +128,22 @@ async fn create_challenge(
 
     // The grant is pre-provisioned by an administrator and is already scoped
     // to one organisation and one proposed device ID.
+    let mut transaction = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "failed to start challenge transaction");
+        ApiError::internal()
+    })?;
+
     let grant = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
         "SELECT id, organisation_id, device_id
          FROM device_enrollment_grants
          WHERE token_hash = $1
            AND consumed_at IS NULL
            AND revoked_at IS NULL
-           AND expires_at > NOW()",
+           AND expires_at > NOW()
+         FOR UPDATE",
     )
     .bind(token_hash)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| {
         tracing::error!(%error, "failed to look up device enrollment grant");
@@ -146,6 +152,40 @@ async fn create_challenge(
     .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "invalid enrollment grant"))?;
 
     let (grant_id, organisation_id, device_id) = grant;
+
+    // Retire expired attempts and permit only one outstanding challenge per grant.
+    sqlx::query(
+        "UPDATE device_registration_challenges
+         SET consumed_at = NOW()
+         WHERE grant_id = $1 AND consumed_at IS NULL AND expires_at <= NOW()",
+    )
+    .bind(grant_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to retire expired registration challenges");
+        ApiError::internal()
+    })?;
+
+    let active_challenge = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM device_registration_challenges
+         WHERE grant_id = $1 AND consumed_at IS NULL
+         LIMIT 1",
+    )
+    .bind(grant_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to check active registration challenge");
+        ApiError::internal()
+    })?;
+
+    if active_challenge.is_some() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "an active registration challenge already exists",
+        ));
+    }
     let challenge_id = Uuid::new_v4();
     let mut challenge = [0_u8; REGISTRATION_CHALLENGE_LENGTH];
     OsRng.fill_bytes(&mut challenge);
@@ -160,10 +200,15 @@ async fn create_challenge(
     .bind(organisation_id)
     .bind(device_id)
     .bind(challenge.as_slice())
-    .execute(&state.db)
+    .execute(&mut *transaction)
     .await
     .map_err(|error| {
         tracing::error!(%error, "failed to create device registration challenge");
+        ApiError::internal()
+    })?;
+
+    transaction.commit().await.map_err(|error| {
+        tracing::error!(%error, "failed to commit registration challenge");
         ApiError::internal()
     })?;
 
