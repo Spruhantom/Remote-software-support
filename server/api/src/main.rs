@@ -400,21 +400,6 @@ async fn write_audit_event(
         ApiError::internal()
     })?;
 
-    sqlx::query(
-        "UPDATE security_audit_chain_heads
-         SET last_event_id = $2, last_event_hash = $3, updated_at = NOW()
-         WHERE organisation_id = $1",
-    )
-    .bind(organisation_id)
-    .bind(event_id)
-    .bind(event_hash.as_slice())
-    .execute(&mut *transaction)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, event_type, "failed to advance audit chain head");
-        ApiError::internal()
-    })?;
-
     transaction.commit().await.map_err(|error| {
         tracing::error!(%error, event_type, "failed to commit chained audit event");
         ApiError::internal()
