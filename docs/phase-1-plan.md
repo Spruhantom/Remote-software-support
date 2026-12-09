@@ -7,16 +7,20 @@
 - [x] Session state machine requiring approval before activation.
 - [x] API health endpoint.
 - [x] Initial organisation-scoped PostgreSQL schema.
+- [x] Tenant- and device-scoped enrolment grants stored as token hashes.
+- [x] PostgreSQL-backed random registration challenges with five-minute expiry.
+- [x] One-outstanding-challenge-per-grant and atomic one-time grant/challenge consumption.
+- [x] Device registration API with Ed25519 proof-of-possession and organisation binding.
 - [x] Linux and Windows CI workflow.
+- [ ] Technician authentication, MFA and authorised grant issuance.
 - [ ] Customer-agent key generation and OS-backed private-key storage.
-- [ ] Registration challenge issuance, persistence, expiry and one-time consumption.
-- [ ] Authenticated device registration API and organisation-scoped ownership checks.
-- [ ] Technician authentication and MFA.
 - [ ] Device key rotation and revocation.
+- [ ] Application-level rate limiting and registration audit events.
+- [ ] Database-backed integration tests and cross-tenant negative tests.
 - [ ] Session API and consent delivery to the customer agent.
 - [ ] Signalling service with short-lived credentials.
 - [ ] Audit persistence and tamper-evident export.
-- [ ] Integration tests and deployment documentation.
+- [ ] Deployment hardening, backup/restore and operational documentation.
 
 ## Acceptance criteria
 - Arbitrary public keys cannot register a device without proof-of-possession.
