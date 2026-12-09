@@ -9,6 +9,8 @@ ALTER TABLE security_audit_events
         (chain_version = 0 AND previous_hash IS NULL AND event_hash IS NULL)
         OR
         (chain_version = 1
+            AND previous_hash IS NOT NULL
+            AND event_hash IS NOT NULL
             AND octet_length(previous_hash) = 32
             AND octet_length(event_hash) = 32)
     );
@@ -75,3 +77,16 @@ CREATE TRIGGER security_audit_anchors_no_update_delete
 CREATE TRIGGER security_audit_anchor_exports_no_update_delete
     BEFORE UPDATE OR DELETE ON security_audit_anchor_exports
     FOR EACH ROW EXECUTE FUNCTION reject_security_anchor_mutation();
+
+-- Prevent TRUNCATE through ordinary application/database roles as well.
+CREATE TRIGGER security_audit_events_no_truncate
+    BEFORE TRUNCATE ON security_audit_events
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_security_audit_mutation();
+
+CREATE TRIGGER security_audit_anchors_no_truncate
+    BEFORE TRUNCATE ON security_audit_anchors
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_security_anchor_mutation();
+
+CREATE TRIGGER security_audit_anchor_exports_no_truncate
+    BEFORE TRUNCATE ON security_audit_anchor_exports
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_security_anchor_mutation();
