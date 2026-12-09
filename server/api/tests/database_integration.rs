@@ -281,13 +281,13 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
     .execute(&pool)
     .await
     .expect("signed checkpoint fixture inserted");
-    assert!(
-        sqlx::query("UPDATE security_audit_anchors SET signing_key_id = 'tampered' WHERE anchor_id = $1")
-            .bind(anchor_id)
-            .execute(&pool)
-            .await
-            .is_err()
-    );
+    assert!(sqlx::query(
+        "UPDATE security_audit_anchors SET signing_key_id = 'tampered' WHERE anchor_id = $1"
+    )
+    .bind(anchor_id)
+    .execute(&pool)
+    .await
+    .is_err());
     assert!(
         sqlx::query("DELETE FROM security_audit_anchors WHERE anchor_id = $1")
             .bind(anchor_id)
@@ -307,13 +307,13 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
     .fetch_one(&pool)
     .await
     .expect("external export receipt inserted");
-    assert!(
-        sqlx::query("UPDATE security_audit_anchor_exports SET external_uri = 'tampered' WHERE id = $1")
-            .bind(export_id)
-            .execute(&pool)
-            .await
-            .is_err()
-    );
+    assert!(sqlx::query(
+        "UPDATE security_audit_anchor_exports SET external_uri = 'tampered' WHERE id = $1"
+    )
+    .bind(export_id)
+    .execute(&pool)
+    .await
+    .is_err());
     assert!(
         sqlx::query("DELETE FROM security_audit_anchor_exports WHERE id = $1")
             .bind(export_id)
