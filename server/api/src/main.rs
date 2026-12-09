@@ -1,13 +1,13 @@
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, SaltString},
+    Argon2, PasswordVerifier,
+};
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
-};
-use argon2::{
-    password_hash::{PasswordHash, PasswordHasher, SaltString},
-    Argon2, PasswordVerifier,
 };
 use chacha20poly1305::{
     aead::{Aead, KeyInit},
