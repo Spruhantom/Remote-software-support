@@ -1,11 +1,11 @@
 use axum::{
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use argon2::{password_hash::PasswordHash, Argon2, PasswordVerifier};
+use argon2::{password_hash::{PasswordHash, PasswordHasher, SaltString}, Argon2, PasswordVerifier};
 use chacha20poly1305::{
     aead::{Aead, KeyInit},
     ChaCha20Poly1305, Nonce,
@@ -107,6 +107,20 @@ struct RegistrationResponse {
 struct CredentialsRequest {
     email: String,
     password: String,
+}
+
+#[derive(Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+    code: String,
+}
+
+#[derive(Deserialize)]
+struct CreateTechnicianRequest {
+    email: String,
+    password: String,
+    role: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -222,7 +236,7 @@ fn decrypt_mfa_secret(encrypted: &[u8]) -> Result<Vec<u8>, ApiError> {
 
 fn totp_code(secret: &[u8], timestamp: u64) -> Result<String, ApiError> {
     let counter = timestamp / TOTP_PERIOD_SECONDS;
-    let mut mac = Hmac::<Sha1>::new_from_slice(secret).map_err(|_| ApiError::internal())?;
+    let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(secret).map_err(|_| ApiError::internal())?;
     mac.update(&counter.to_be_bytes());
     let digest = mac.finalize().into_bytes();
     let offset = (digest[digest.len() - 1] & 0x0f) as usize;
@@ -507,6 +521,49 @@ async fn logout(
     Ok(Json(RevocationResponse {
         revoked: result.rows_affected() == 1,
     }))
+}
+
+async fn create_technician(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateTechnicianRequest>,
+) -> Result<StatusCode, ApiError> {
+    let administrator = authenticate(&state.db, &headers).await?;
+    if administrator.role != "organisation_admin" {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator role required"));
+    }
+    let email = request.email.trim().to_ascii_lowercase();
+    if email.is_empty() || email.len() > 254 || !email.contains('@') {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid email address"));
+    }
+    if request.password.len() < 12 || request.password.len() > 128 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "password must be between 12 and 128 characters"));
+    }
+    let role = request.role.unwrap_or_else(|| "technician".to_string());
+    if role != "technician" && role != "organisation_admin" {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid technician role"));
+    }
+    let salt = SaltString::generate(&mut OsRng);
+    let password_hash = Argon2::default()
+        .hash_password(request.password.as_bytes(), &salt)
+        .map_err(|_| ApiError::internal())?
+        .to_string();
+    sqlx::query(
+        "INSERT INTO users (id, organisation_id, email, password_hash, status, role)
+         VALUES ($1, $2, $3, $4, 'active', $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(administrator.organisation_id)
+    .bind(email)
+    .bind(password_hash)
+    .bind(role)
+    .execute(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to create technician account");
+        ApiError::new(StatusCode::CONFLICT, "technician account could not be created")
+    })?;
+    Ok(StatusCode::CREATED)
 }
 
 async fn create_enrollment_grant(
@@ -816,6 +873,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
 
+    let _ = mfa_encryption_key()?;
     let database_url = env::var("DATABASE_URL")
         .map_err(|_| "DATABASE_URL must be set before starting the API")?;
     let pool = PgPoolOptions::new().max_connections(10).connect(&database_url).await?;
@@ -827,11 +885,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/auth/mfa/enrol", post(begin_mfa_enrolment))
         .route("/v1/auth/mfa/confirm", post(confirm_mfa_enrolment))
         .route("/v1/auth/login", post(login))
+        .route("/v1/admin/technicians", post(create_technician))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/admin/enrollment-grants", post(create_enrollment_grant))
         .route("/v1/admin/enrollment-grants/:grant_id", axum::routing::delete(revoke_enrollment_grant))
         .route("/v1/device-registrations/challenges", post(create_challenge))
         .route("/v1/device-registrations/complete", post(complete_registration))
+        .layer(DefaultBodyLimit::max(16 * 1024))
         .with_state(state);
 
     let address = bind_address()?;
