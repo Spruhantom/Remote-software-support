@@ -167,13 +167,14 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
     };
     let digest = checkpoint_hash(&payload)?;
     let signature = signing_key.sign(&digest);
+    let signature_bytes = signature.to_bytes();
     let public_key_bytes = signing_key.verifying_key().to_bytes();
     let public_key = hex::encode(public_key_bytes);
     let envelope = SignedAuditCheckpoint {
         payload: payload.clone(),
         checkpoint_hash: hex::encode(digest),
         public_key,
-        signature: hex::encode(signature.to_bytes()),
+        signature: hex::encode(signature_bytes),
     };
 
     let output_bytes = serde_json::to_vec_pretty(&envelope)?;
@@ -195,7 +196,7 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
     .bind(expected_hash.as_slice())
     .bind(previous_anchor.as_ref().map(|anchor| anchor.1.as_slice()))
     .bind(digest.as_slice())
-    .bind(signature.to_bytes().as_slice())
+    .bind(signature_bytes.as_slice())
     .bind(public_key_bytes.as_slice())
     .bind(&payload.signing_key_id)
     .bind(payload_json)
