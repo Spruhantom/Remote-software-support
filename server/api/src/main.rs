@@ -12,8 +12,8 @@ use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::{env, net::SocketAddr};
 use tomos_common::DeviceId;
 use tomos_identity::{
-    DeviceIdentity, REGISTRATION_CHALLENGE_LENGTH, ED25519_PUBLIC_KEY_LENGTH,
-    ED25519_SIGNATURE_LENGTH,
+    DeviceIdentity, ED25519_PUBLIC_KEY_LENGTH, ED25519_SIGNATURE_LENGTH,
+    REGISTRATION_CHALLENGE_LENGTH,
 };
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
@@ -43,7 +43,11 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(serde_json::json!({ "error": self.message }))).into_response()
+        (
+            self.status,
+            Json(serde_json::json!({ "error": self.message })),
+        )
+            .into_response()
     }
 }
 
@@ -333,7 +337,10 @@ async fn complete_registration(
     .await
     .map_err(|error| {
         tracing::error!(%error, "failed to create registered device");
-        ApiError::new(StatusCode::CONFLICT, "device registration could not be completed")
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "device registration could not be completed",
+        )
     })?;
 
     let challenge_update = sqlx::query(
@@ -390,8 +397,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let database_url = env::var("DATABASE_URL")
-        .map_err(|_| "DATABASE_URL must be set before starting the API")?;
+    let database_url =
+        env::var("DATABASE_URL").map_err(|_| "DATABASE_URL must be set before starting the API")?;
     let pool = PgPoolOptions::new()
         .max_connections(10)
         .connect(&database_url)
@@ -442,7 +449,10 @@ mod tests {
     fn enrollment_token_hash_is_stable_and_uses_token_text() {
         let token = "ab".repeat(32);
         assert_eq!(hash_enrollment_token(&token), hash_enrollment_token(&token));
-        assert_ne!(hash_enrollment_token(&token), hash_enrollment_token(&"cd".repeat(32)));
+        assert_ne!(
+            hash_enrollment_token(&token),
+            hash_enrollment_token(&"cd".repeat(32))
+        );
     }
 
     #[test]
