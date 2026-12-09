@@ -264,7 +264,10 @@ async fn prepare_export(organisation_id: Uuid, output: &Path) -> Result<()> {
 async fn verify_database_checkpoint(path: &Path, trusted_public_key: &str) -> Result<()> {
     let envelope = verify_checkpoint(path, trusted_public_key)?;
     let payload = &envelope.payload;
-    let pool = PgPoolOptions::new().max_connections(2).connect(&database_url()?).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&database_url()?)
+        .await?;
     let rows: Vec<AuditDbRow> = sqlx::query_as(
         "SELECT id, organisation_id, actor_user_id, subject_user_id, event_type, metadata,
                 to_char(occurred_at AT TIME ZONE 'UTC',
