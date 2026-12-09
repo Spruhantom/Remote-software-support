@@ -32,7 +32,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let salt = SaltString::generate(&mut OsRng);
     let password_hash = Argon2::default()
-        .hash_password(password.as_bytes(), &salt)?
+        .hash_password(password.as_bytes(), &salt)
+        .map_err(|error| std::io::Error::other(error.to_string()))?
         .to_string();
     drop(password);
     drop(confirmation);
