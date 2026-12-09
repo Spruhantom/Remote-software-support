@@ -112,12 +112,14 @@ struct RegistrationResponse {
 
 #[derive(Deserialize)]
 struct CredentialsRequest {
+    organisation_id: Uuid,
     email: String,
     password: String,
 }
 
 #[derive(Deserialize)]
 struct LoginRequest {
+    organisation_id: Uuid,
     email: String,
     password: String,
     code: String,
@@ -132,6 +134,7 @@ struct CreateTechnicianRequest {
 
 #[derive(Deserialize)]
 struct MfaConfirmRequest {
+    organisation_id: Uuid,
     email: String,
     code: String,
 }
@@ -285,15 +288,19 @@ fn verify_password(encoded_hash: &str, password: &str) -> bool {
 
 async fn find_user_by_email(
     db: &PgPool,
+    organisation_id: Uuid,
     email: &str,
 ) -> Result<Option<(Uuid, Uuid, String, String, Option<Vec<u8>>, bool)>, ApiError> {
     sqlx::query_as(
         "SELECT id, organisation_id, password_hash, role, mfa_secret_encrypted,
                 (mfa_enabled_at IS NOT NULL)
          FROM users
-         WHERE lower(email) = lower($1) AND status = 'active'
+         WHERE organisation_id = $1
+           AND lower(email) = lower($2)
+           AND status = 'active'
          LIMIT 1",
     )
+    .bind(organisation_id)
     .bind(email.trim())
     .fetch_optional(db)
     .await
@@ -348,7 +355,7 @@ async fn begin_mfa_enrolment(
     Json(request): Json<CredentialsRequest>,
 ) -> Result<Json<MfaSetupResponse>, ApiError> {
     let Some((user_id, _organisation_id, password_hash, _role, _old_secret, mfa_enabled)) =
-        find_user_by_email(&state.db, &request.email).await?
+        find_user_by_email(&state.db, request.organisation_id, &request.email).await?
     else {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
