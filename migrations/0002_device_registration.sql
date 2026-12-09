@@ -31,3 +31,6 @@ CREATE INDEX idx_registration_challenges_expiry
     WHERE consumed_at IS NULL;
 CREATE INDEX idx_enrollment_grants_org
     ON device_enrollment_grants(organisation_id);
+
+CREATE UNIQUE INDEX idx_devices_org_public_key
+    ON devices(organisation_id, public_key);
