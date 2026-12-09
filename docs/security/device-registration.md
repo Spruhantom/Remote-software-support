@@ -87,7 +87,7 @@ The API listens on `127.0.0.1:8080` by default. Set `TOMOS_API_BIND` in `.env` t
 - The enrollment token is a bearer capability. Anyone holding it can attempt to enrol the one device reserved by that grant until it expires, is revoked or is consumed.
 - Grant issuance is not yet tied to a technician login because technician authentication and MFA are not implemented. Only trusted administrators should provision grants directly in the database.
 - Put the API behind TLS, rate limiting and request logging that redacts secrets. The API currently does not implement application-level rate limiting.
-- The API does not yet implement device key rotation, device revocation, audit-event persistence, or the customer agent's secure key generation/storage.
+- The API does not yet implement device key rotation, device revocation, or the customer agent's secure key generation/storage.
 - A successful device registration does not enable unattended access or grant remote-control permissions.
 - Run database-backed integration tests and a security review before production use.
 
@@ -167,3 +167,66 @@ The API derives the organisation from the authenticated session; callers cannot 
 - This iteration does not yet implement account recovery, MFA reset/recovery codes, session refresh, centralised rate limiting, login lockout, or immutable authentication audit events. Protect authentication endpoints with reverse-proxy rate limits and monitoring.
 - The first administrator is provisioned locally with the bootstrap command. Keep that command and database access restricted to trusted operators.
 - Do not treat this as a production security certification; complete database-backed integration tests, operational hardening and an independent security review before deployment.
+
+
+## Authentication hardening and account recovery
+
+### Login throttling and lockout
+
+Login failures are tracked in PostgreSQL per organisation and normalised email address. Five failed password/MFA attempts within a 15-minute window lock that account key for 15 minutes. A successful login clears the failure counter. While locked, the API returns HTTP 429. Unknown account names are also counted so the endpoint does not reveal whether an account exists.
+
+This is an application-level account lockout, not a substitute for edge protection. Put the API behind a reverse proxy or gateway that also applies per-IP and global request limits, bot protection where appropriate, TLS, and redaction of credentials and recovery codes from logs.
+
+### TOTP replay prevention
+
+TOTP accepts the current 30-second time step and one adjacent step on either side to allow modest clock drift. The matched time-step counter is stored on the user record and consumed with a conditional database update. A code from an already-used time step is rejected, including concurrent replay attempts. Enrolment confirmation also consumes its matched time step.
+
+### One-time MFA recovery codes
+
+Successful MFA enrolment now returns ten random recovery codes alongside the session response. Each code is shown only once; the server stores only its SHA-256 hash. Store the codes somewhere protected and separate from the technician's authenticator device. Each code can be used once with the password at:
+
+`POST /v1/auth/mfa/recover`
+
+Request body:
+
+```json
+{
+  "organisation_id": "<organisation-uuid>",
+  "email": "technician@example.com",
+  "password": "<account-password>",
+  "recovery_code": "<one-unused-recovery-code>"
+}
+```
+
+A successful recovery consumes the code atomically, creates a normal eight-hour session, and records an audit event. The same login lockout policy applies. Recovery codes cannot be retrieved or displayed again. If all codes are lost, an organisation administrator must reset MFA.
+
+### Administrator MFA reset
+
+An organisation administrator can reset another active technician's MFA:
+
+`POST /v1/admin/technicians/<user-uuid>/mfa-reset`
+
+The operation is organisation-scoped, clears the encrypted TOTP seed and recovery codes, deletes pending enrolment, revokes every active session for that technician, and writes an audit event. The technician must enrol MFA again before logging in. The reset endpoint does not reveal whether a user exists outside the administrator's organisation.
+
+### Disable a technician and revoke sessions
+
+An organisation administrator can disable a technician:
+
+`POST /v1/admin/technicians/<user-uuid>/disable`
+
+The operation is organisation-scoped, changes the account status to disabled, revokes all active sessions, removes pending MFA enrolment and recovery codes, and writes an audit event. Authentication checks account status on every request, so disabled users cannot continue using existing bearer tokens. Re-enabling an account is an operator/database administration task in this iteration.
+
+### Security audit events
+
+The API records authentication successes/failures, logout, technician creation, MFA enrolment/recovery/reset, and technician disablement. Events are organisation-scoped and include actor/subject identifiers where available. Event metadata must never contain passwords, bearer tokens, TOTP secrets, or recovery codes.
+
+The database migration adds update/delete triggers to the audit table to prevent ordinary row modification. This is append-only protection against application-level mutation, not tamper-proof storage against a database owner or superuser. Production deployments should export events to a separately administered append-only or externally anchored system and monitor gaps in delivery.
+
+### Operational limitations
+
+- Account lockout is keyed by organisation and email; it does not replace IP/global edge rate limiting.
+- Recovery codes are displayed only at initial MFA confirmation. If they are lost, an administrator must reset MFA.
+- An administrator MFA reset immediately invalidates that technician's sessions; the technician must re-enrol.
+- Disabling a technician invalidates all their sessions. Re-enablement is not exposed as an HTTP endpoint yet.
+- Audit row triggers protect against normal UPDATE/DELETE statements, not privileged database operators.
+- These controls have integration coverage, but the system still needs independent security review, backup/restore testing, deployment hardening and production monitoring.
