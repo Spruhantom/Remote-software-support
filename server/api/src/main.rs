@@ -410,7 +410,7 @@ async fn confirm_mfa_enrolment(
     Json(request): Json<MfaConfirmRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let Some((user_id, organisation_id, _password_hash, role, _secret, mfa_enabled)) =
-        find_user_by_email(&state.db, &request.email).await?
+        find_user_by_email(&state.db, request.organisation_id, &request.email).await?
     else {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid MFA code"));
     };
@@ -477,7 +477,7 @@ async fn login(
     Json(request): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let Some((user_id, organisation_id, password_hash, role, encrypted_secret, mfa_enabled)) =
-        find_user_by_email(&state.db, &request.email).await?
+        find_user_by_email(&state.db, request.organisation_id, &request.email).await?
     else {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
