@@ -6,11 +6,18 @@ use audit_chain::{
 };
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use rand::{rngs::OsRng, RngCore};
-use sqlx::{postgres::PgPoolOptions, types::Json, FromRow};
+use sqlx::{postgres::PgPoolOptions, types::Json, FromRow, PgPool};
 use std::{env, error::Error, fs, path::Path};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+struct ExportArgs {
+    anchor_id: Uuid,
+    external_uri: String,
+    external_version_id: String,
+    object_sha256: String,
+}
 
 #[derive(FromRow)]
 struct AuditDbRow {
@@ -204,6 +211,103 @@ async fn create_checkpoint(organisation_id: Uuid, output: &Path) -> Result<()> {
     Ok(())
 }
 
+async fn write_stored_checkpoint(pool: &PgPool, anchor_id: Uuid, output: &Path) -> Result<()> {
+    let (payload_json, digest, public_key, signature): (Json<serde_json::Value>, Vec<u8>, Vec<u8>, Vec<u8>) =
+        sqlx::query_as(
+            "SELECT checkpoint_payload, checkpoint_hash, signing_public_key, signature
+             FROM security_audit_anchors WHERE anchor_id = $1",
+        )
+        .bind(anchor_id)
+        .fetch_one(pool)
+        .await?;
+    let payload: AuditCheckpointPayload = serde_json::from_value(payload_json.0)?;
+    let envelope = SignedAuditCheckpoint {
+        payload,
+        checkpoint_hash: hex::encode(digest),
+        public_key: hex::encode(public_key),
+        signature: hex::encode(signature),
+    };
+    fs::write(output, serde_json::to_vec_pretty(&envelope)?)?;
+    Ok(())
+}
+
+async fn prepare_export(organisation_id: Uuid, output: &Path) -> Result<()> {
+    let pool = PgPoolOptions::new().max_connections(2).connect(&database_url()?).await?;
+    let pending: Option<Uuid> = sqlx::query_scalar(
+        "SELECT a.anchor_id FROM security_audit_anchors a
+         WHERE a.organisation_id = $1
+           AND NOT EXISTS (SELECT 1 FROM security_audit_anchor_exports e WHERE e.anchor_id = a.anchor_id)
+         ORDER BY a.created_at ASC LIMIT 1",
+    )
+    .bind(organisation_id)
+    .fetch_optional(&pool)
+    .await?;
+    if let Some(anchor_id) = pending {
+        write_stored_checkpoint(&pool, anchor_id, output).await?;
+        println!("Reusing pending signed audit checkpoint {anchor_id}.");
+        return Ok(());
+    }
+    create_checkpoint(organisation_id, output).await
+}
+
+async fn verify_database_checkpoint(path: &Path, trusted_public_key: &str) -> Result<()> {
+    let envelope = verify_checkpoint(path, trusted_public_key)?;
+    let payload = &envelope.payload;
+    let pool = PgPoolOptions::new().max_connections(2).connect(&database_url()?).await?;
+    let rows: Vec<AuditDbRow> = sqlx::query_as(
+        "SELECT id, organisation_id, actor_user_id, subject_user_id, event_type, metadata,
+                to_char(occurred_at AT TIME ZONE 'UTC',
+                    'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS occurred_at,
+                previous_hash, event_hash, chain_version
+         FROM security_audit_events
+         WHERE organisation_id = $1 AND chain_version = 1 AND id BETWEEN $2 AND $3
+         ORDER BY id ASC",
+    )
+    .bind(payload.organisation_id)
+    .bind(payload.first_event_id)
+    .bind(payload.last_event_id)
+    .fetch_all(&pool)
+    .await?;
+    if rows.len() as u64 != payload.event_count
+        || rows.first().map(|row| row.id) != Some(payload.first_event_id)
+        || rows.last().map(|row| row.id) != Some(payload.last_event_id)
+    {
+        return Err("database event range does not match the signed checkpoint".into());
+    }
+    let mut expected_hash = decode_hex::<32>(&payload.first_previous_hash)?;
+    for row in &rows {
+        if row.chain_version != 1 || row.organisation_id != payload.organisation_id
+            || row.previous_hash.as_slice() != expected_hash.as_slice()
+        {
+            return Err(format!("database audit chain link mismatch at event {}", row.id).into());
+        }
+        let event = AuditEventPayload {
+            id: row.id, organisation_id: row.organisation_id, actor_user_id: row.actor_user_id,
+            subject_user_id: row.subject_user_id, event_type: row.event_type.clone(),
+            metadata: row.metadata.0.clone(), occurred_at: row.occurred_at.clone(),
+        };
+        let computed = event_hash(&expected_hash, &event)?;
+        if row.event_hash.as_slice() != computed.as_slice() {
+            return Err(format!("database audit event hash mismatch at event {}", row.id).into());
+        }
+        expected_hash = computed;
+    }
+    if hex::encode(expected_hash) != payload.last_event_hash {
+        return Err("database last event hash does not match the signed checkpoint".into());
+    }
+    let (stored_digest, stored_signature, stored_public_key): (Vec<u8>, Vec<u8>, Vec<u8>) =
+        sqlx::query_as("SELECT checkpoint_hash, signature, signing_public_key FROM security_audit_anchors WHERE anchor_id = $1")
+            .bind(payload.anchor_id).fetch_one(&pool).await?;
+    if hex::encode(stored_digest) != envelope.checkpoint_hash
+        || hex::encode(stored_signature) != envelope.signature
+        || hex::encode(stored_public_key) != envelope.public_key
+    {
+        return Err("database checkpoint record differs from the signed external file".into());
+    }
+    println!("DATABASE VALID: organisation {} events {}..{} match signed checkpoint {}.",
+        payload.organisation_id, payload.first_event_id, payload.last_event_id, payload.anchor_id);
+    Ok(())
+}
 fn verify_checkpoint(path: &Path, trusted_public_key: &str) -> Result<SignedAuditCheckpoint> {
     let envelope: SignedAuditCheckpoint = serde_json::from_slice(&fs::read(path)?)?;
     let trusted_bytes = decode_hex::<32>(trusted_public_key)?;
@@ -264,7 +368,7 @@ async fn record_export(args: ExportArgs) -> Result<()> {
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  audit_anchor keygen\n  audit_anchor create <organisation-uuid> <output.json>\n  audit_anchor verify <checkpoint.json> <trusted-public-key-hex>\n  audit_anchor mark-exported <anchor-uuid> <s3-uri> <version-id> <object-sha256-hex>"
+        "Usage:\n  audit_anchor keygen\n  audit_anchor create <organisation-uuid> <output.json>\n  audit_anchor prepare-export <organisation-uuid> <output.json>\n  audit_anchor verify <checkpoint.json> <trusted-public-key-hex>\n  audit_anchor verify-db <checkpoint.json> <trusted-public-key-hex>\n  audit_anchor mark-exported <anchor-uuid> <s3-uri> <version-id> <object-sha256-hex>"
     );
 }
 
@@ -285,8 +389,15 @@ async fn main() -> Result<()> {
             let organisation_id = Uuid::parse_str(&args[1])?;
             create_checkpoint(organisation_id, Path::new(&args[2])).await?;
         }
+        Some("prepare-export") if args.len() == 3 => {
+            let organisation_id = Uuid::parse_str(&args[1])?;
+            prepare_export(organisation_id, Path::new(&args[2])).await?;
+        }
         Some("verify") if args.len() == 3 => {
             verify_checkpoint(Path::new(&args[1]), &args[2])?;
+        }
+        Some("verify-db") if args.len() == 3 => {
+            verify_database_checkpoint(Path::new(&args[1]), &args[2]).await?;
         }
         Some("mark-exported") if args.len() == 5 => {
             record_export(ExportArgs {
