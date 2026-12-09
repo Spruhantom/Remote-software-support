@@ -56,8 +56,8 @@ impl DeviceIdentity {
             return Err(IdentityError::InvalidSignatureLength);
         }
 
-        let signature = Signature::from_slice(signature_bytes)
-            .map_err(|_| IdentityError::InvalidSignature)?;
+        let signature =
+            Signature::from_slice(signature_bytes).map_err(|_| IdentityError::InvalidSignature)?;
         let verifying_key = self.verifying_key()?;
         let message = registration_proof_message(self.device_id, challenge);
         verifying_key
@@ -86,9 +86,8 @@ pub fn registration_proof_message(
     device_id: DeviceId,
     challenge: &[u8; REGISTRATION_CHALLENGE_LENGTH],
 ) -> Vec<u8> {
-    let mut message = Vec::with_capacity(
-        REGISTRATION_DOMAIN.len() + 16 + REGISTRATION_CHALLENGE_LENGTH,
-    );
+    let mut message =
+        Vec::with_capacity(REGISTRATION_DOMAIN.len() + 16 + REGISTRATION_CHALLENGE_LENGTH);
     message.extend_from_slice(REGISTRATION_DOMAIN);
     message.extend_from_slice(device_id.0.as_bytes());
     message.extend_from_slice(challenge);
