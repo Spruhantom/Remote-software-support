@@ -216,11 +216,21 @@ async fn authentication_controls_enforce_lockout_replay_recovery_and_audit_integ
     assert_eq!(consumed.rows_affected(), 1);
     assert_eq!(replayed.rows_affected(), 0);
 
-    // Audit records reject normal UPDATE and DELETE operations.
+    // Audit records require a valid chain link and reject mutation/truncation.
+    sqlx::query(
+        "INSERT INTO security_audit_chain_heads (organisation_id)
+         VALUES ($1) ON CONFLICT (organisation_id) DO NOTHING",
+    )
+    .bind(organisation_id)
+    .execute(&pool)
+    .await
+    .expect("audit chain head inserted");
     let audit_id: i64 = sqlx::query_scalar(
         "INSERT INTO security_audit_events
-            (organisation_id, actor_user_id, subject_user_id, event_type, metadata)
-         VALUES ($1, $2, $2, 'test.security_event', '{}'::jsonb)
+            (organisation_id, actor_user_id, subject_user_id, event_type, metadata,
+             chain_version, previous_hash, event_hash)
+         VALUES ($1, $2, $2, 'test.security_event', '{}'::jsonb,
+                 1, decode(repeat('00', 32), 'hex'), decode(repeat('77', 32), 'hex'))
          RETURNING id",
     )
     .bind(organisation_id)
