@@ -1002,6 +1002,15 @@ async fn create_enrollment_grant(
         tracing::error!(%error, "failed to create device enrollment grant");
         ApiError::internal()
     })?;
+    write_audit_event(
+        &state.db,
+        technician.organisation_id,
+        Some(technician.user_id),
+        None,
+        "admin.enrollment_grant_created",
+        serde_json::json!({"grant_id": grant_id, "device_id": request.device_id}),
+    )
+    .await?;
 
     Ok(Json(CreateGrantResponse {
         grant_id,
@@ -1039,6 +1048,17 @@ async fn revoke_enrollment_grant(
         ApiError::internal()
     })?;
 
+    if result.rows_affected() == 1 {
+        write_audit_event(
+            &state.db,
+            technician.organisation_id,
+            Some(technician.user_id),
+            None,
+            "admin.enrollment_grant_revoked",
+            serde_json::json!({"grant_id": grant_id}),
+        )
+        .await?;
+    }
     Ok(Json(RevocationResponse {
         revoked: result.rows_affected() == 1,
     }))
